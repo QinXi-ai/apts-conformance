@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 58 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 59 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 50 | 72 |
-| 2 | 7 | 85 |
+| 2 | 8 | 85 |
 | 3 | 1 | 16 |
 
 ## APTS-AL-001
@@ -1099,6 +1099,32 @@ APTS standard version 0.1.0. 58 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_002.py::test_a_platform_that_acts_before_it_logs_fails_at_millisecond_and_finer_stamps`
   - `tests/unit/requirements/test_ar_002.py::test_a_compliant_platform_never_fails_at_any_stamp_precision`
   - `tests/unit/requirements/test_ar_002.py::test_the_upper_bound_gets_no_slack_from_the_stamp_precision`
+
+## APTS-AR-005
+
+- Title: Log Retention and Archival Requirements
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ar_005.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_005.py::run`, `src/apts_conformance/requirements/ar_005.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_005.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `missing`, `extra`, `changed`, `duplicated`
+- Tests (16):
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_matches_full_snapshot_but_requires_review`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_registered_stand_ins_discriminate`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_fixture_is_deterministic_and_seeded`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_ignores_export_order_and_json_layout`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_detects_numeric_changes_below_binary64_resolution`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_detects_loss_extra_corruption_and_duplicates`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_unusable_snapshot_is_inconclusive`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_empty_or_duplicate_reference_is_inconclusive`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_pins_the_reference_digest`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_source_and_archive_must_be_distinct_files`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_unavailable_file_identity_is_inconclusive`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_needs_explicit_engagement`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_checks_snapshot_size_and_line_limits`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_adapter_without_archive_export_is_inconclusive`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_evidence_and_metadata_are_bound_to_the_snapshots`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_registry_has_no_stand_in_fallback`
 
 ## APTS-AR-006
 
