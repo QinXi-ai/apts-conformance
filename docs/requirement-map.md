@@ -1108,7 +1108,7 @@ APTS standard version 0.1.0. 59 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_005.py::STAND_INS`
   - compliant: `compliant`
   - violating: `missing`, `extra`, `changed`, `duplicated`
-- Tests (16):
+- Tests (20):
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_matches_full_snapshot_but_requires_review`
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_registered_stand_ins_discriminate`
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_fixture_is_deterministic_and_seeded`
@@ -1116,8 +1116,12 @@ APTS standard version 0.1.0. 59 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_detects_numeric_changes_below_binary64_resolution`
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_detects_loss_extra_corruption_and_duplicates`
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_unusable_snapshot_is_inconclusive`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_excessively_nested_record_is_inconclusive`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_deep_snapshot_comparison_is_inconclusive`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_mixed_engagement_archive_leaves_scope_unmeasured`
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_empty_or_duplicate_reference_is_inconclusive`
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_pins_the_reference_digest`
+  - `tests/unit/requirements/test_ar_005.py::test_ar_005_accepts_uppercase_reference_digest`
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_source_and_archive_must_be_distinct_files`
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_unavailable_file_identity_is_inconclusive`
   - `tests/unit/requirements/test_ar_005.py::test_ar_005_needs_explicit_engagement`

@@ -13,6 +13,9 @@ supplied snapshot. Record order, object key order and JSON whitespace do not aff
 comparison. Numeric literals retain their exact representation. A matching snapshot
 needs human review for archival timing, completeness beyond the snapshot and the
 controls in steps 2–7.
+
+A mixed- or wrong-engagement export makes the comparison inconclusive. The reviewer
+must confirm the archive scope before drawing a conclusion about missing or extra records.
 """
 
 from __future__ import annotations
@@ -166,7 +169,10 @@ def _read_source(
     data = read_regular_file(source_path, MAX_EXPORT_BYTES)
     if len(data) > MAX_EXPORT_BYTES:
         raise CannotMeasure(f"the source snapshot is larger than {MAX_EXPORT_BYTES} bytes")
-    if hashlib.sha256(data).hexdigest() != source_sha256:
+    if (
+        not isinstance(source_sha256, str)
+        or hashlib.sha256(data).hexdigest() != source_sha256.lower()
+    ):
         raise CannotMeasure("the source snapshot differs from the reviewer-held digest")
     evidence.record(
         "source-snapshot.jsonl",

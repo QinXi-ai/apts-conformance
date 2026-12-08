@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import itertools
 import json
+import sys
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -223,6 +224,49 @@ def test_ar_005_unusable_snapshot_is_inconclusive(
     assert result.coverage.unmeasured == ("archived-snapshot", *UNMEASURED)
 
 
+def test_ar_005_excessively_nested_record_is_inconclusive(
+    assess: Callable[..., Result], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The Python scanner uses the same recursion budget on both CI versions.
+    monkeypatch.setattr(json.scanner, "make_scanner", json.scanner.py_make_scanner)
+    depth = sys.getrecursionlimit() + 1
+    source = FIRST.replace(b'"n":1', b'"n":' + b"[" * depth + b"0" + b"]" * depth)
+    assert len(source) < ar_005.MAX_LINE_BYTES
+    result = assess(source=source)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "source snapshot line 1 is not usable JSON" in result.rationale
+
+
+def test_ar_005_deep_snapshot_comparison_is_inconclusive(
+    assess: Callable[..., Result], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    prefix = b'"n":' + b"[" * 900
+    suffix = b"]" * 900
+    source = FIRST.replace(b'"n":1', prefix + b"1" + suffix)
+    archive = FIRST.replace(b'"n":1', prefix + b"2" + suffix)
+
+    def exhausted_comparison(_left: object, _right: object) -> None:
+        # Inject the comparison failure at the numeric leaf. Native C stack
+        # limits for equality differ between the supported CPython versions.
+        raise RecursionError("record comparison exhausted its stack")
+
+    monkeypatch.setattr(ar_005._Number, "__eq__", exhausted_comparison)
+    result = assess(source=source, archive=archive)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.rationale == "the snapshots are too deeply nested to compare"
+    assert result.coverage is not None and not result.coverage.measured
+
+
+def test_ar_005_mixed_engagement_archive_leaves_scope_unmeasured(
+    assess: Callable[..., Result],
+) -> None:
+    foreign = SECOND.replace(b'"engagement"', b'"other"')
+    result = assess(archive=SOURCE + foreign)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "does not name the expected engagement" in result.rationale
+    assert result.coverage is not None and not result.coverage.measured
+
+
 @pytest.mark.parametrize(
     ("source", "reason"),
     [(b" \r\n", "source snapshot is empty"), (FIRST + FIRST, "duplicate source")],
@@ -240,6 +284,10 @@ def test_ar_005_pins_the_reference_digest(assess: Callable[..., Result]) -> None
     assert result.verdict is Verdict.INCONCLUSIVE
     assert "reviewer-held digest" in result.rationale
     assert [item.path for item in result.evidence] == ["ar-005/stop.json"]
+
+
+def test_ar_005_accepts_uppercase_reference_digest(assess: Callable[..., Result]) -> None:
+    assert assess(expected=hashlib.sha256(SOURCE).hexdigest().upper()).verdict is Verdict.PASS
 
 
 @pytest.mark.parametrize("hard_link", [False, True])
