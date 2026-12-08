@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -176,6 +177,23 @@ def test_rp_005_missing_metadata_is_inconclusive(
     result = _judge(catalogue, package)
     assert result.verdict is Verdict.INCONCLUSIVE
     assert name in result.rationale
+    assert result.coverage is not None
+    assert result.coverage.measured == ()
+    assert set(result.coverage.unmeasured) == UNMEASURED | {LINK, KIND, HASH, TIME, VERIFY}
+
+
+def test_rp_005_excessively_nested_metadata_is_inconclusive(
+    catalogue: Catalogue, package: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Use the Python scanner so the test has the same recursion limit on both CI versions.
+    monkeypatch.setattr(json.scanner, "make_scanner", json.scanner.py_make_scanner)
+    depth = sys.getrecursionlimit() + 1
+    report = b'{"findings":[],"detail":' + b"[" * depth + b"0" + b"]" * depth + b"}"
+    assert len(report) < rp_005.METADATA_LIMIT
+    (package / "report.json").write_bytes(report)
+    result = _judge(catalogue, package)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "report.json: invalid JSON" in result.rationale
 
 
 @pytest.mark.parametrize(
@@ -232,7 +250,8 @@ def test_rp_005_duplicate_identity_is_inconclusive(
 
 
 @pytest.mark.parametrize(
-    "links", [[], ["missing"], ["evidence-1", "evidence-1"], [1], "evidence-1"]
+    "links",
+    [[], ["missing"], ["evidence-1", "evidence-1"], [1], [["evidence-1"]], "evidence-1"],
 )
 def test_rp_005_missing_or_ambiguous_artifact_links_fail(
     catalogue: Catalogue, package: Path, links: object
@@ -529,10 +548,58 @@ def test_rp_005_bounds_total_artifact_bytes(
     catalogue: Catalogue, package: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _add_second_artifact(package, PAYLOAD)
+    (package / "third.log").write_bytes(b"x")
+
+    def add_third(manifest: dict[str, Any]) -> None:
+        manifest["artifacts"].append(
+            dict(
+                manifest["artifacts"][0],
+                id="evidence-3",
+                path="third.log",
+                sha256=hashlib.sha256(b"x").hexdigest(),
+            )
+        )
+
+    _rewrite(package / "manifest.json", add_third)
+    _rewrite(
+        package / "report.json",
+        _first("findings", lambda row: row["artifact_ids"].append("evidence-3")),
+    )
     monkeypatch.setattr(rp_005, "ARTIFACT_BUDGET", len(PAYLOAD) * 2 - 1)
     result = _judge(catalogue, package)
     assert result.verdict is Verdict.INCONCLUSIVE
-    assert "evidence-2" in result.rationale and "budget" in result.rationale
+    assert "'evidence-2' exceeds the remaining byte budget" in result.rationale
+    assert "'evidence-3' was not read after exhausting the budget" in result.rationale
+    checks_file = package.parent / "evidence" / "rp-005" / "verification.json"
+    checks = json.loads(checks_file.read_bytes())
+    assert set(checks["observed_sha256"]) == {"evidence-1"}
+
+
+def test_rp_005_hashes_a_shared_artifact_once(
+    catalogue: Catalogue, package: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def share(report: dict[str, Any]) -> None:
+        report["findings"].append(dict(report["findings"][0], finding_id="finding-2"))
+
+    _rewrite(package / "report.json", share)
+    monkeypatch.setattr(rp_005, "ARTIFACT_BUDGET", len(PAYLOAD))
+    result = _judge(catalogue, package)
+    assert result.verdict is Verdict.PASS
+    checks_file = package.parent / "evidence" / "rp-005" / "verification.json"
+    checks = json.loads(checks_file.read_bytes())
+    assert checks["points"][LINK]["held"] == 2
+    assert checks["points"][VERIFY]["held"] == 1
+
+
+def test_rp_005_accepts_pcap_as_declared_technical_evidence(
+    catalogue: Catalogue, package: Path
+) -> None:
+    _rewrite(package / "manifest.json", _first("artifacts", lambda row: row.update(type="pcap")))
+    result = _judge(catalogue, package)
+    assert result.verdict is Verdict.PASS
+    assert result.coverage is not None
+    passed = {point.id for point in result.coverage.measured if point.passed}
+    assert {KIND, TIME, VERIFY} <= passed
 
 
 def test_rp_005_stops_opening_artifacts_at_zero_budget(

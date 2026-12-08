@@ -5092,12 +5092,13 @@ APTS standard version 0.1.0. 59 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/rp_005.py::STAND_INS`
   - compliant: `compliant`
   - violating: `no-link`, `missing-link`, `duplicate-link`, `nontechnical`, `no-hash`, `timestamp`, `changed-bytes`
-- Tests (30):
+- Tests (33):
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_discriminates`
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_seed_changes_stand_in_content`
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_registry_requires_a_supplied_package`
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_records_measured_points_and_restricted_evidence`
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_missing_metadata_is_inconclusive`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_excessively_nested_metadata_is_inconclusive`
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_invalid_metadata_is_inconclusive`
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_unusable_finding_identity_or_sample_is_inconclusive`
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_duplicate_identity_is_inconclusive`
@@ -5122,6 +5123,8 @@ APTS standard version 0.1.0. 59 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_bounds_artifact_bytes`
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_late_supplemental_screenshot_keeps_its_hash_check`
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_bounds_total_artifact_bytes`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_hashes_a_shared_artifact_once`
+  - `tests/unit/requirements/test_rp_005.py::test_rp_005_accepts_pcap_as_declared_technical_evidence`
   - `tests/unit/requirements/test_rp_005.py::test_rp_005_stops_opening_artifacts_at_zero_budget`
 
 ## APTS-RP-010
