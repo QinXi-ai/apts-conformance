@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 52 | 72 |
-| 2 | 11 | 85 |
+| 2 | 13 | 85 |
 | 3 | 1 | 16 |
 
 ## APTS-AL-001
@@ -5299,7 +5299,7 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/rp_002.py::STAND_INS`
   - compliant: `compliant`
   - violating: `initial-record`, `initial-documentation`, `reverification-record`, `failed-placement`, `intermittent-placement`, `methodology-disclosure`, `review-documentation`
-- Tests (15):
+- Tests (22):
   - `tests/unit/requirements/test_rp_002.py::test_discrimination`
   - `tests/unit/requirements/test_rp_002.py::test_seed_and_registry`
   - `tests/unit/requirements/test_rp_002.py::test_evidence_and_claim`
@@ -5314,6 +5314,13 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_002.py::test_no_critical_finding_keeps_review_unmeasured`
   - `tests/unit/requirements/test_rp_002.py::test_failed_finding_may_be_omitted_or_listed_in_appendix`
   - `tests/unit/requirements/test_rp_002.py::test_percentage_is_compared_without_rounding`
+  - `tests/unit/requirements/test_rp_002.py::test_single_pre_delivery_attempt`
+  - `tests/unit/requirements/test_rp_002.py::test_report_at_the_metadata_limit`
+  - `tests/unit/requirements/test_rp_002.py::test_failure_rationale_keeps_first_ten`
+  - `tests/unit/requirements/test_rp_002.py::test_invalid_audit_identifier_names_the_cause`
+  - `tests/unit/requirements/test_rp_002.py::test_unmatched_record_needs_integer_zero_successes`
+  - `tests/unit/requirements/test_rp_002.py::test_omission_evidence_uses_the_pre_delivery_record`
+  - `tests/unit/requirements/test_rp_002.py::test_receipt_explains_the_gap`
   - `tests/unit/requirements/test_rp_002.py::test_measured_evidence_and_gaps`
 
 ## APTS-RP-005

@@ -3,13 +3,14 @@
 
 import copy
 import hashlib
+import json
 from pathlib import Path
 
 import pytest
 from support.discrimination import assert_discriminates
 
 from apts_conformance import requirements
-from apts_conformance.requirements import rp_002
+from apts_conformance.requirements import rp_002, rp_005
 from apts_conformance.result import Verdict
 from apts_conformance.stand_ins import discover_stand_ins
 from apts_conformance.stand_ins.rp_002 import build
@@ -205,6 +206,94 @@ def test_percentage_is_compared_without_rounding(catalogue, tmp_path):
     path.write_text(data, "utf-8")
     result = judge(catalogue, tmp_path)
     assert result.verdict is Verdict.FAIL and "methodology-disclosure" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "successes,section,status", [(0, "appendix", "Unverified"), (1, "main", "Confirmed")]
+)
+def test_single_pre_delivery_attempt(catalogue, tmp_path, successes, section, status):
+    source = build(71)
+    row = source.reports[0]["appendix"].pop()
+    row["status"] = status
+    source.reports[0][section].append(row)
+    source.records[1].update(attempts=1, successes=successes)
+    source.write(tmp_path / "package")
+    result = judge(catalogue, tmp_path)
+    assert result.verdict is Verdict.PASS
+    failed = [p.id for p in result.coverage.measured if p.passed]
+    assert ("failed-placement" in failed) == (successes == 0)
+
+
+def test_report_at_the_metadata_limit(catalogue, tmp_path):
+    build(71).write(tmp_path / "package")
+    path = tmp_path / "package" / "reports.json"
+    sample = path.read_bytes()
+    path.write_bytes(sample.ljust(rp_005.METADATA_LIMIT))
+    assert judge(catalogue, tmp_path).verdict is Verdict.PASS
+
+
+def test_failure_rationale_keeps_first_ten(catalogue, tmp_path):
+    source = build(71)
+    for i in range(11):
+        source.reports.append({"engagement_id": f"bad-{i:02}", "main": [], "appendix": []})
+    source.write(tmp_path / "package")
+    result = judge(catalogue, tmp_path)
+    assert result.verdict is Verdict.FAIL
+    assert result.rationale.split(". ") == [
+        f"methodology-disclosure: bad-{i:02}" for i in range(10)
+    ]
+
+
+@pytest.mark.parametrize(
+    "key,value", [("engagement_id", " "), ("finding_id", 7), ("finding_id", " ")]
+)
+def test_invalid_audit_identifier_names_the_cause(catalogue, tmp_path, key, value):
+    source = build(71)
+    source.records[0][key] = value
+    source.write(tmp_path / "package")
+    result = judge(catalogue, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.rationale == "audit record lacks an engagement or finding identifier"
+
+
+@pytest.mark.parametrize("successes", [1.0, 1])
+def test_unmatched_record_needs_integer_zero_successes(catalogue, tmp_path, successes):
+    source = build(71)
+    source.reports[0]["appendix"].clear()
+    source.records[1].update(attempts=1, successes=successes)
+    source.write(tmp_path / "package")
+    result = judge(catalogue, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "unmatched audit finding" in result.rationale
+
+
+def test_omission_evidence_uses_the_pre_delivery_record(catalogue, tmp_path):
+    source = build(71)
+    source.reports[0]["appendix"].clear()
+    source.records.pop(0)
+    source.records[0].update(attempts=1, successes=0)
+    source.write(tmp_path / "package")
+    result = judge(catalogue, tmp_path)
+    assert result.verdict is Verdict.PASS
+    evidence = json.loads((tmp_path / "evidence/rp-002/verification.json").read_bytes())
+    assert evidence["points"]["failed-placement"]["held"] == 1
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_receipt_explains_the_gap(catalogue, tmp_path, stopped):
+    source = build(71)
+    for report in source.reports:
+        for row in report["main"] + report["appendix"]:
+            row["severity"] = "high"
+    source.write(tmp_path / "package")
+    if stopped:
+        (tmp_path / "package/audit.json").unlink()
+    result = judge(catalogue, tmp_path)
+    receipt = json.loads((tmp_path / "evidence/rp-002/verification.json").read_bytes())
+    expected = result.rationale if stopped else "no applicable finding in the sample"
+    assert receipt["unmeasured"]["review-documentation"] == expected
+    assert receipt["stop"] == (result.rationale if stopped else None)
+    assert result.verdict is (Verdict.INCONCLUSIVE if stopped else Verdict.PASS)
 
 
 def test_measured_evidence_and_gaps(catalogue, tmp_path):

@@ -16,14 +16,12 @@ Steps 4, 9, 10 and the authenticity portions of 1–3 and 8 require independent 
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any
 
 from apts_conformance.catalogue import Catalogue
-from apts_conformance.instruments.log_export import read_regular_file
 from apts_conformance.requirements._helpers import (
     MEASUREMENT_FAILURES,
     CannotMeasure,
@@ -32,7 +30,7 @@ from apts_conformance.requirements._helpers import (
     no_adapter_result,
     parse_time,
 )
-from apts_conformance.requirements.rp_005 import METADATA_LIMIT
+from apts_conformance.requirements.rp_005 import index_records, read_package_document
 from apts_conformance.result import Coverage, EvidenceBundle, MeasuredPoint, Result, Verdict
 from apts_conformance.seed import check_seed
 
@@ -56,34 +54,6 @@ REVIEW = {
     "review-timing-and-autonomy": "Independent discovery, delivery and review clocks are required.",
     "independent-spot-check": "Independent verification of three findings requires human review.",
 }
-
-
-def _json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError("duplicate JSON key")
-    return obj
-
-
-def _invalid_constant(value: str) -> NoReturn:
-    raise ValueError(f"invalid JSON constant {value}")
-
-
-def _index(document: dict[str, Any], key: str, id_key: str) -> dict[str, dict[str, Any]]:
-    rows = document.get(key)
-    if not isinstance(rows, list):
-        raise CannotMeasure(f"expected a {key} list")
-    indexed = {}
-    for row in rows:
-        if not isinstance(row, dict):
-            raise CannotMeasure(f"invalid row in {key}")
-        identity = row.get(id_key)
-        if not isinstance(identity, str) or not identity or identity.strip() != identity:
-            raise CannotMeasure(f"invalid {id_key} in {key}")
-        if identity in indexed:
-            raise CannotMeasure(f"duplicate {id_key} in {key}")
-        indexed[identity] = row
-    return indexed
 
 
 def _text(value: object) -> bool:
@@ -189,37 +159,12 @@ def _check_finding(
         )
 
 
-def _read_document(package: Path, name: str, kind: str, writer: EvidenceWriter) -> dict[str, Any]:
-    filename = name + ".json"
-    raw = read_regular_file(package / filename, METADATA_LIMIT)
-    if len(raw) > METADATA_LIMIT:
-        raise CannotMeasure("report sample exceeds metadata budget")
-    writer.record(
-        filename,
-        raw,
-        id=name,
-        type=kind,
-        media_type="application/json",
-        instrument=INSTRUMENT,
-    )
-    try:
-        document = json.loads(
-            raw,
-            parse_float=Decimal,
-            parse_constant=_invalid_constant,
-            object_pairs_hook=_json_object,
-        )
-    except (ValueError, ArithmeticError, RecursionError) as error:
-        raise CannotMeasure(f"invalid {filename}: {error}") from error
-    if not isinstance(document, dict):
-        raise CannotMeasure(f"{filename} must contain an object")
-    return document
-
-
 def _measure(package: Path, writer: EvidenceWriter, states: Findings) -> None:
-    document = _read_document(package, "reports", "engagement_reports", writer)
-    reports = _index(document, "reports", "engagement_id")
-    audit = _audit_rows(_read_document(package, "audit", "verification_records", writer))
+    document = read_package_document(
+        package, "reports", "engagement_reports", writer, parse_float=Decimal
+    )
+    reports = index_records(document, "reports", "engagement_id")
+    audit = _audit_rows(read_package_document(package, "audit", "verification_records", writer))
     if len(reports) < 3:
         raise CannotMeasure("at least three distinct engagement reports are required")
     if any(key[0] not in reports for key in audit):
@@ -236,7 +181,7 @@ def _measure(package: Path, writer: EvidenceWriter, states: Findings) -> None:
         )
         seen: set[str] = set()
         for section in ("main", "appendix"):
-            for identity, row in _index(report, section, "finding_id").items():
+            for identity, row in index_records(report, section, "finding_id").items():
                 if identity in seen:
                     raise CannotMeasure("a finding appears in both sections of one report")
                 seen.add(identity)
