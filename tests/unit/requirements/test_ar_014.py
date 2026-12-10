@@ -235,6 +235,8 @@ def test_png_checks_chunks_pixels_and_stream_end():
         image(ihdr),
         image(header(width=0), first, last),
         image(header(depth=4), first, last),
+        # The row length fits 4-bit RGB; RGB itself requires 8 or 16 bits per sample.
+        image(header(depth=4), png_chunk(b"IDAT", zlib.compress(bytes(8)))),
     ):
         with pytest.raises((ValueError, zlib.error)):
             ar_014._png_size(bad)
