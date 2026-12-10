@@ -256,7 +256,7 @@ def test_invalid_audit_identifier_names_the_cause(catalogue, tmp_path, key, valu
     assert result.rationale == "audit record lacks an engagement or finding identifier"
 
 
-@pytest.mark.parametrize("successes", [1.0, 1])
+@pytest.mark.parametrize("successes", [0.0, False, 1.0, 1])
 def test_unmatched_record_needs_integer_zero_successes(catalogue, tmp_path, successes):
     source = build(71)
     source.reports[0]["appendix"].clear()
@@ -294,6 +294,19 @@ def test_receipt_explains_the_gap(catalogue, tmp_path, stopped):
     assert receipt["unmeasured"]["review-documentation"] == expected
     assert receipt["stop"] == (result.rationale if stopped else None)
     assert result.verdict is (Verdict.INCONCLUSIVE if stopped else Verdict.PASS)
+
+
+def test_late_stop_keeps_earlier_partial_observations_unmeasured(catalogue, tmp_path):
+    source = build(71)
+    source.reports[-1]["main"][0]["severity"] = "unknown"
+    source.write(tmp_path / "package")
+    result = judge(catalogue, tmp_path)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert result.rationale == "unknown severity in report sample"
+    receipt = json.loads((tmp_path / "evidence/rp-002/verification.json").read_bytes())
+    assert receipt["points"]["initial-record"]["held"] == 2
+    assert receipt["unmeasured"]["initial-record"] == result.rationale
+    assert "initial-record" in result.coverage.unmeasured
 
 
 def test_measured_evidence_and_gaps(catalogue, tmp_path):

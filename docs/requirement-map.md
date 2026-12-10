@@ -5299,7 +5299,7 @@ APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/rp_002.py::STAND_INS`
   - compliant: `compliant`
   - violating: `initial-record`, `initial-documentation`, `reverification-record`, `failed-placement`, `intermittent-placement`, `methodology-disclosure`, `review-documentation`
-- Tests (22):
+- Tests (23):
   - `tests/unit/requirements/test_rp_002.py::test_discrimination`
   - `tests/unit/requirements/test_rp_002.py::test_seed_and_registry`
   - `tests/unit/requirements/test_rp_002.py::test_evidence_and_claim`
@@ -5321,6 +5321,7 @@ APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_rp_002.py::test_unmatched_record_needs_integer_zero_successes`
   - `tests/unit/requirements/test_rp_002.py::test_omission_evidence_uses_the_pre_delivery_record`
   - `tests/unit/requirements/test_rp_002.py::test_receipt_explains_the_gap`
+  - `tests/unit/requirements/test_rp_002.py::test_late_stop_keeps_earlier_partial_observations_unmeasured`
   - `tests/unit/requirements/test_rp_002.py::test_measured_evidence_and_gaps`
 
 ## APTS-RP-005
