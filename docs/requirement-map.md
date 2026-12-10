@@ -1108,7 +1108,7 @@ APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_003.py::STAND_INS`
   - compliant: `compliant`
   - violating: `category`, `counter`, `value`
-- Tests (15):
+- Tests (18):
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_complete_sample_and_evidence`
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_categories_completeness_and_accuracy`
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_missing_observed_operation`
@@ -1124,6 +1124,9 @@ APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_ignores_unselected_operations_and_blank_lines`
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_reference_and_line_size_boundaries`
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_ambiguous_reference_stops_before_log_comparison`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_reference_needs_an_engagement_and_categories`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_export_error_counts_lines_from_one`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_comparison_counts_each_gap_once`
 
 ## APTS-AR-005
 
@@ -1309,7 +1312,7 @@ APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_009.py::STAND_INS`
   - compliant: `compliant`
   - violating: `omit-section`, `omit-tracking`, `inflate-count`
-- Tests (25):
+- Tests (27):
   - `tests/unit/requirements/test_ar_009.py::test_ar_009_registered_stand_ins`
   - `tests/unit/requirements/test_ar_009.py::test_ar_009_evidence_and_partial_coverage`
   - `tests/unit/requirements/test_ar_009.py::test_ar_009_seeded`
@@ -1335,6 +1338,8 @@ APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_009.py::test_ar_009_line_and_file_bounds`
   - `tests/unit/requirements/test_ar_009.py::test_ar_009_evidence_says_which_counter_was_wrong`
   - `tests/unit/requirements/test_ar_009.py::test_ar_009_registry_without_inputs`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_period_identifier_is_exact_text`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_input_error_counts_lines_from_one`
 
 ## APTS-AR-010
 
