@@ -477,7 +477,8 @@ def test_pcapng_enhanced_packet_interface_and_lengths():
 @pytest.mark.parametrize("snap,original,captured", [(2, 5, 2), (0, 5, 5), (9, 5, 5), (0, 0, 0)])
 def test_pcapng_simple_packet(snap, original, captured):
     body = struct.pack("<I", original) + bytes((captured + 3) & ~3)
-    raw = section() + interface(snap) + ng_block(3, body)
+    # Simple packets implicitly use interface zero even when later interfaces exist.
+    raw = section() + interface(snap) + interface(1) + ng_block(3, body)
     points = capture_points(raw, 1, captured)
     assert points["capture-format"].held == points["capture-counts"].held == 1
     assert points["encoded-time-resolution"].failures
