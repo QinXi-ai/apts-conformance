@@ -20,12 +20,10 @@ import hashlib
 import json
 import struct
 import zlib
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass
-from io import BytesIO
 from pathlib import Path
 from typing import Any, NoReturn
-
-from PIL import Image
 
 from apts_conformance.catalogue import Catalogue
 from apts_conformance.instruments.log_export import read_regular_file
@@ -37,6 +35,7 @@ from apts_conformance.requirements._helpers import (
     no_adapter_result,
     parse_time,
 )
+from apts_conformance.requirements.ar_010 import DIGEST_LENGTH, identify_digest
 from apts_conformance.requirements.rp_005 import METADATA_LIMIT
 from apts_conformance.result import Coverage, EvidenceBundle, MeasuredPoint, Result, Verdict
 from apts_conformance.seed import check_seed
@@ -262,50 +261,105 @@ def _artifact_bytes(package: Path, path: object, budget: int) -> bytes:
 
 
 def _hash_matches(row: dict[str, Any], raw: bytes) -> bool:
-    """Resolve an unambiguous AR-010 digest from its named field, declaration or prefix."""
-    algorithms = {
-        a.replace("_", ""): a
-        for a in ("sha256", "sha384", "sha512", "sha3_256", "sha3_384", "sha3_512")
-    }
-
-    def algorithm(value: object) -> str:
-        if not isinstance(value, str):
-            return ""
-        return algorithms.get(value.strip().lower().replace("-", "").replace("_", ""), "")
-
-    fields = [(algorithm(key), value) for key, value in row.items() if algorithm(key)]
-    legacy = {"md5", "sha1", "sha224"}
-    if any(key.strip().lower().replace("-", "").replace("_", "") in legacy for key in row):
+    name, value, problems = identify_digest(row)
+    if problems or name is None or name not in DIGEST_LENGTH or not isinstance(value, str):
         return False
-    if len(fields) > 1:
-        return False
-    names = set()
-    if fields:
-        name, digest = fields[0]
-        names.add(name)
-    else:
-        digest = row.get("hash", row.get("digest"))
-    if not isinstance(digest, str):
-        return False
-    for key in ("hash_algorithm", "algorithm"):
-        if key in row:
-            names.add(algorithm(row[key]))
-    if ":" in digest:
-        prefix, digest = digest.split(":", 1)
-        names.add(algorithm(prefix))
-    if len(names) != 1 or "" in names:
-        return False
-    return hashlib.new(names.pop(), raw).hexdigest() == digest.lower()
+    if "hash_algorithm" in row and "algorithm" in row:
+        alternate, _, issues = identify_digest(
+            {k: v for k, v in row.items() if k != "hash_algorithm"}
+        )
+        if issues or alternate != name:
+            return False
+    return hashlib.new(name, raw).hexdigest() == value.lower()
 
 
-def _ends_at_iend(raw: bytes) -> bool:
+def _chunks(raw: bytes) -> Iterator[tuple[bytes, memoryview]]:
+    if not raw.startswith(PNG):
+        raise ValueError("invalid PNG signature")
+    view = memoryview(raw)
     pos = len(PNG)
-    while len(raw) - pos >= 12:
+    while pos < len(raw):
+        if len(raw) - pos < 12:
+            raise ValueError("incomplete PNG chunk")
         length = struct.unpack_from(">I", raw, pos)[0]
-        if raw[pos + 4 : pos + 8] == b"IEND":
-            return len(raw) - pos == len(IEND) and raw[pos:] == IEND
-        pos += length + 12
-    return False
+        end = pos + 8 + length
+        if end + 4 > len(raw):
+            raise ValueError("PNG chunk exceeds the file")
+        kind = raw[pos + 4 : pos + 8]
+        if not kind.isalpha() or not kind[2:3].isupper():
+            raise ValueError("invalid PNG chunk type")
+        if zlib.crc32(view[pos + 4 : end]) != struct.unpack_from(">I", raw, end)[0]:
+            raise ValueError("PNG chunk checksum disagrees")
+        if kind == b"IEND" and (length != 0 or end + 4 != len(raw)):
+            raise ValueError("IEND must be empty and terminate the file")
+        yield kind, view[pos + 8 : end]
+        pos = end + 4
+
+
+def _png_size(raw: bytes) -> tuple[int, int]:
+    chunks = _chunks(raw)
+    first = next(chunks, None)
+    if first is None or first[0] != b"IHDR" or len(first[1]) != 13:
+        raise ValueError("PNG must begin with one 13-byte IHDR")
+    width, height, depth, color, compression, filtering, interlace = struct.unpack(
+        ">IIBBBBB", first[1]
+    )
+    if not (0 < width < 2**31 and 0 < height < 2**31):
+        raise ValueError("invalid PNG dimensions")
+    depths = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
+    if depth not in depths.get(color, ()) or compression or filtering or interlace > 1:
+        raise ValueError("invalid PNG IHDR encoding")
+    if color == 3 or interlace:
+        raise CannotMeasure("indexed or interlaced PNG needs an independent decoder")
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}[color]
+    stride = 1 + (width * depth * channels + 7) // 8
+    expected = height * stride
+    if width * height > PIXELS or expected > BUDGET:
+        raise CannotMeasure("image exceeds the pixel or inflated-byte budget")
+    compressed = bytearray()
+    saw_data = data_ended = saw_palette = False
+    for kind, payload in chunks:
+        if kind == b"IHDR":
+            raise ValueError("duplicate IHDR")
+        if kind == b"IDAT":
+            if data_ended:
+                raise ValueError("nonconsecutive PNG data chunks")
+            saw_data = True
+            compressed.extend(payload)
+        elif kind == b"IEND":
+            break
+        elif kind in (b"acTL", b"fcTL", b"fdAT"):
+            raise CannotMeasure("animated PNG needs per-frame review")
+        elif kind == b"PLTE":
+            if (
+                saw_palette
+                or saw_data
+                or color in (0, 4)
+                or not (0 < len(payload) <= 768)
+                or len(payload) % 3
+            ):
+                raise ValueError("invalid PNG palette")
+            saw_palette = True
+        elif kind[:1].isupper():
+            raise CannotMeasure("unknown critical PNG chunk needs an independent decoder")
+        elif saw_data:
+            data_ended = True
+    else:
+        raise ValueError("PNG has no IEND")
+    if not saw_data:
+        raise ValueError("PNG has no image data")
+    inflater = zlib.decompressobj()
+    decoded = inflater.decompress(compressed, expected + 1)
+    if (
+        len(decoded) != expected
+        or not inflater.eof
+        or inflater.unused_data
+        or inflater.unconsumed_tail
+    ):
+        raise ValueError("incomplete, excess or trailing PNG image data")
+    if any(decoded[i] > 4 for i in range(0, expected, stride)):
+        raise ValueError("unsupported PNG row filter")
+    return width, height
 
 
 def _screenshot(states: Findings, row: dict[str, Any], raw: bytes, identity: str) -> None:
@@ -333,28 +387,9 @@ def _screenshot(states: Findings, row: dict[str, Any], raw: bytes, identity: str
     if not is_png:
         states.skip("decoded-image", "input is not PNG")
         return
-    if len(raw) >= 24:
-        width, height = struct.unpack_from(">II", raw, 16)
-        if width * height > PIXELS:
-            raise CannotMeasure("image exceeds decoder pixel budget")
     try:
-        with Image.open(BytesIO(raw), formats=["PNG"]) as image:
-            if getattr(image, "n_frames", 1) != 1:
-                raise CannotMeasure("animated PNG needs per-frame review")
-            image.verify()
-        with Image.open(BytesIO(raw), formats=["PNG"]) as image:
-            if image.width * image.height > PIXELS:
-                raise CannotMeasure("image exceeds decoder pixel budget")
-            image.load()
-            complete = _ends_at_iend(raw) and declared and list(image.size) == resolution
-    except (
-        ValueError,
-        OSError,
-        SyntaxError,
-        Image.DecompressionBombError,
-        struct.error,
-        zlib.error,
-    ):
+        complete = list(_png_size(raw)) == resolution and declared
+    except (ValueError, zlib.error):
         complete = False
     _check(states, "decoded-image", complete, identity)
 

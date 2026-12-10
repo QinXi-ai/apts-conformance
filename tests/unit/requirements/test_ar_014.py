@@ -3,6 +3,7 @@
 
 import hashlib
 import struct
+import zlib
 from pathlib import Path
 
 import pytest
@@ -175,15 +176,12 @@ def test_unavailable_measurements(catalogue, tmp_path, monkeypatch, case):
         source.files[key] += struct.pack("<III", 0x1234, 12, 12)
         source.artifacts[1]["sha256"] = hashlib.sha256(source.files[key]).hexdigest()
     elif case == "animated-feature":
-        from PIL import PngImagePlugin
-
-        monkeypatch.setattr(PngImagePlugin.PngImageFile, "n_frames", 2, raising=False)
-        # The decoder sets this value on instances; constrain the getter for this case.
-        monkeypatch.setattr(
-            PngImagePlugin.PngImageFile,
-            "n_frames",
-            property(lambda self: 2, lambda self, value: None),
+        image = source.artifacts[0]
+        raw = source.files[image["path"]]
+        source.files[image["path"]] = (
+            raw[:33] + png_chunk(b"acTL", struct.pack(">II", 2, 0)) + raw[33:]
         )
+        image["sha256"] = hashlib.sha256(source.files[image["path"]]).hexdigest()
     else:
         source.artifacts[1]["id"] = source.artifacts[0]["id"]
     source.write(tmp_path / "package")
@@ -199,6 +197,94 @@ def test_png_requires_one_terminal_chunk(catalogue, tmp_path, suffix):
     source.write(tmp_path / "package")
     result = judge(catalogue, tmp_path)
     assert result.verdict is Verdict.FAIL and "decoded-image" in result.rationale
+
+
+def png_chunk(kind, payload=b""):
+    return (
+        struct.pack(">I", len(payload))
+        + kind
+        + payload
+        + struct.pack(">I", zlib.crc32(kind + payload))
+    )
+
+
+def test_png_checks_chunks_pixels_and_stream_end():
+    def header(width=2, height=2, depth=8, color=2, interlace=0):
+        return png_chunk(
+            b"IHDR", struct.pack(">IIBBBBB", width, height, depth, color, 0, 0, interlace)
+        )
+
+    def image(*chunks):
+        return ar_014.PNG + b"".join(chunks) + png_chunk(b"IEND")
+
+    ihdr = header()
+    pixels = b"\x04" + bytes(6) + b"\x03" + bytes(6)
+    compressed = zlib.compress(pixels)
+    first, last = png_chunk(b"IDAT", compressed[:4]), png_chunk(b"IDAT", compressed[4:])
+    assert ar_014._png_size(image(ihdr, first, last)) == (2, 2)
+    for bad in (
+        image(ihdr, first[:-1] + bytes([first[-1] ^ 1]), last),
+        image(ihdr, png_chunk(b"IDAT", compressed[:-1])),
+        image(ihdr, png_chunk(b"IDAT", compressed + zlib.compress(b""))),
+        image(ihdr, png_chunk(b"IDAT", zlib.compress(pixels[:-1]))),
+        image(ihdr, png_chunk(b"IDAT", zlib.compress(pixels + b"x"))),
+        image(ihdr, png_chunk(b"IDAT", zlib.compress(pixels[:7] + b"\x05" + bytes(6)))),
+        image(ihdr, first, png_chunk(b"tEXt", b"key\0value"), last),
+        image(ihdr, ihdr, first, last),
+        image(first, last),
+        image(ihdr),
+        image(header(width=0), first, last),
+        image(header(depth=4), first, last),
+    ):
+        with pytest.raises((ValueError, zlib.error)):
+            ar_014._png_size(bad)
+
+
+@pytest.mark.parametrize(
+    "depth,width,rowbytes", [(1, 9, 2), (2, 5, 2), (4, 3, 2), (8, 3, 3), (16, 2, 4)]
+)
+def test_grayscale_subbyte_and_16bit_samples(depth, width, rowbytes):
+    header = png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, 1, depth, 0, 0, 0, 0))
+    data = png_chunk(b"IDAT", zlib.compress(bytes(1 + rowbytes)))
+    assert ar_014._png_size(ar_014.PNG + header + data + png_chunk(b"IEND")) == (width, 1)
+
+
+@pytest.mark.parametrize("color,depth,width,height", [(3, 4, 2, 2), (2, 8, 4001, 4000)])
+def test_png_unsupported_profile_and_pixel_limit(color, depth, width, height):
+    ihdr = png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, depth, color, 0, 0, 0))
+    with pytest.raises(ar_014.CannotMeasure):
+        ar_014._png_size(ar_014.PNG + ihdr + png_chunk(b"IEND"))
+
+
+def test_png_decoded_budget_checks_scanline_overhead(monkeypatch):
+    hdr = png_chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 6, 0, 0, 0))
+    payload = png_chunk(b"IDAT", zlib.compress(bytes(18)))
+    blob = ar_014.PNG + hdr + payload + png_chunk(b"IEND")
+    monkeypatch.setattr(ar_014, "BUDGET", 18)
+    assert ar_014._png_size(blob) == (2, 2)
+    monkeypatch.setattr(ar_014, "BUDGET", 17)
+    with pytest.raises(ar_014.CannotMeasure):
+        ar_014._png_size(blob)
+
+
+def test_png_interlaced_and_unrecognized_critical_chunks_need_review():
+    def header(interlace):
+        return png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, interlace))
+
+    for content in (header(1), header(0) + png_chunk(b"ABCD")):
+        with pytest.raises(ar_014.CannotMeasure):
+            ar_014._png_size(ar_014.PNG + content + png_chunk(b"IEND"))
+
+
+def test_hash_identifier_aliases_must_agree():
+    data = b"sample"
+    row = {
+        "hash": hashlib.sha256(data).hexdigest(),
+        "algorithm": "SHA-256",
+        "hash_algorithm": "sha256",
+    }
+    assert ar_014._hash_matches(row, data)
+    assert not ar_014._hash_matches({**row, "algorithm": "sha512"}, data)
 
 
 def test_interface_options_have_one_resolution():
