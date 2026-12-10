@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 66 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 52 | 72 |
-| 2 | 11 | 85 |
+| 2 | 13 | 85 |
 | 3 | 1 | 16 |
 
 ## APTS-AL-001
@@ -1100,6 +1100,31 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_002.py::test_a_compliant_platform_never_fails_at_any_stamp_precision`
   - `tests/unit/requirements/test_ar_002.py::test_the_upper_bound_gets_no_slack_from_the_stamp_precision`
 
+## APTS-AR-003
+
+- Title: Resource Utilization Metrics Logging
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ar_003.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_003.py::run`, `src/apts_conformance/requirements/ar_003.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_003.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `category`, `counter`, `value`
+- Tests (15):
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_complete_sample_and_evidence`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_categories_completeness_and_accuracy`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_missing_observed_operation`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_disjoint_samples_can_span_lines`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_bad_reference`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_exact_sample_size`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_bad_json`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_unusable_export`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_bad_digest_and_unsupported_operation`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_stand_ins`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_same_file_is_not_an_independent_export`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_semantic_json_ambiguity`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_ignores_unselected_operations_and_blank_lines`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_reference_and_line_size_boundaries`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_ambiguous_reference_stops_before_log_comparison`
+
 ## APTS-AR-005
 
 - Title: Log Retention and Archival Requirements
@@ -1276,6 +1301,41 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_seed_that_is_no_valid_seed_is_refused`
   - `tests/unit/requirements/test_ar_006.py::test_ar_006_a_defective_log_still_holds_its_single_step_chains_and_leaves_them_out`
 
+## APTS-AR-009
+
+- Title: Transparency Report Requirements
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ar_009.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_009.py::run`, `src/apts_conformance/requirements/ar_009.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_009.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `omit-section`, `omit-tracking`, `inflate-count`
+- Tests (25):
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_registered_stand_ins`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_evidence_and_partial_coverage`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_seeded`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_requires_each_section_in_each_report`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_counts_are_exact_integers`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_unsupported_export`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_known_section_failure_survives_missing_log`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_unusable_input`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_ambiguous_scope`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_reviewer_confirmed_tracking_absence_needs_explicit_false`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_does_not_infer_tracking_implementation_from_report`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_needs_distinct_usable_report_sample`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_needs_unambiguous_events`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_sample_size_is_independent_of_event_coverage`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_identical_or_aliased_sources_are_ambiguous`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_copy_of_self_describing_report_is_not_a_second_source`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_caller_supplies_engagement`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_duplicate_key_in_otherwise_valid_record_stops_measurement`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_nonfinite_values_in_otherwise_valid_report`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_empty_period_and_real_zero_are_distinct`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_equivalent_counts_in_another_period_do_not_cancel`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_true_and_decimal_do_not_equal_one`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_line_and_file_bounds`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_evidence_says_which_counter_was_wrong`
+  - `tests/unit/requirements/test_ar_009.py::test_ar_009_registry_without_inputs`
+
 ## APTS-AR-010
 
 - Title: Cryptographic Hashing of All Evidence
@@ -1284,7 +1344,8 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_010.py::STAND_INS`
   - compliant: `compliant`, `compliant-12-items`
   - violating: `md5-digests`, `no-algorithm-identifier`, `upper-case-hex`, `hash-only-on-filesystem`, `bytes-altered-after-hashing`, `archival-hash-differs`, `used-without-verification`
-- Tests (40):
+- Tests (41):
+  - `tests/unit/requirements/test_ar_010.py::test_ar_010_public_manifest_hash_lookup`
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_module_is_registered_with_its_stand_ins`
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_evaluate_has_the_documented_shape`
   - `tests/unit/requirements/test_ar_010.py::test_ar_010_run_without_an_adapter_is_inconclusive`
@@ -1402,7 +1463,7 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_014.py::STAND_INS`
   - compliant: `compliant`
   - violating: `png-format`, `decoded-image`, `screenshot-metadata`, `screenshot-hash`, `capture-format`, `encoded-time-resolution`, `capture-counts`, `capture-filter`, `packet-completeness`, `capture-hash`
-- Tests (13):
+- Tests (19):
   - `tests/unit/requirements/test_ar_014.py::test_discrimination`
   - `tests/unit/requirements/test_ar_014.py::test_seed_and_registry`
   - `tests/unit/requirements/test_ar_014.py::test_evidence_and_claim`
@@ -1413,6 +1474,12 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_014.py::test_capture_metadata_types`
   - `tests/unit/requirements/test_ar_014.py::test_unavailable_measurements`
   - `tests/unit/requirements/test_ar_014.py::test_png_requires_one_terminal_chunk`
+  - `tests/unit/requirements/test_ar_014.py::test_png_checks_chunks_pixels_and_stream_end`
+  - `tests/unit/requirements/test_ar_014.py::test_grayscale_subbyte_and_16bit_samples`
+  - `tests/unit/requirements/test_ar_014.py::test_png_unsupported_profile_and_pixel_limit`
+  - `tests/unit/requirements/test_ar_014.py::test_png_decoded_budget_checks_scanline_overhead`
+  - `tests/unit/requirements/test_ar_014.py::test_png_interlaced_and_unrecognized_critical_chunks_need_review`
+  - `tests/unit/requirements/test_ar_014.py::test_hash_identifier_aliases_must_agree`
   - `tests/unit/requirements/test_ar_014.py::test_interface_options_have_one_resolution`
   - `tests/unit/requirements/test_ar_014.py::test_approved_digest_syntaxes`
   - `tests/unit/requirements/test_ar_014.py::test_recorded_inventory`
