@@ -23,7 +23,7 @@ import zlib
 from dataclasses import asdict, dataclass
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from PIL import Image
 
@@ -37,14 +37,7 @@ from apts_conformance.requirements._helpers import (
     no_adapter_result,
     parse_time,
 )
-from apts_conformance.requirements.ar_010 import _DIGEST_LENGTH, _identify
-from apts_conformance.requirements.rp_005 import (
-    METADATA_LIMIT,
-    _artifact_bytes,
-    _index,
-    _invalid_constant,
-    _json_object,
-)
+from apts_conformance.requirements.rp_005 import METADATA_LIMIT
 from apts_conformance.result import Coverage, EvidenceBundle, MeasuredPoint, Result, Verdict
 from apts_conformance.seed import check_seed
 
@@ -218,8 +211,91 @@ def _check(states: Findings, point: str, condition: bool, identity: str) -> None
         states.fail(point, f"{point}: {identity}")
 
 
+def _json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return obj
+
+
+def _invalid_constant(value: str) -> NoReturn:
+    raise ValueError(f"invalid JSON constant {value}")
+
+
+def _index(document: dict[str, Any], key: str, id_key: str) -> dict[str, dict[str, Any]]:
+    rows = document.get(key)
+    if not isinstance(rows, list):
+        raise CannotMeasure(f"expected a {key} list")
+    indexed = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise CannotMeasure(f"invalid row in {key}")
+        identity = row.get(id_key)
+        if not isinstance(identity, str) or not identity or identity.strip() != identity:
+            raise CannotMeasure(f"invalid {id_key} in {key}")
+        if identity in indexed:
+            raise CannotMeasure(f"duplicate {id_key} in {key}")
+        indexed[identity] = row
+    return indexed
+
+
 def _text(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
+
+
+def _artifact_bytes(package: Path, path: object, budget: int) -> bytes:
+    if (
+        not isinstance(path, str)
+        or any(part in ("", ".", "..") for part in path.split("/"))
+        or "\\" in path
+        or ":" in path
+    ):
+        raise CannotMeasure("artifact path must be a clean relative path")
+    target = package / path
+    try:
+        resolved = target.resolve()
+    except (OSError, RuntimeError, ValueError) as error:
+        raise CannotMeasure("artifact path cannot be resolved") from error
+    if not resolved.is_relative_to(package):
+        raise CannotMeasure("artifact path resolves outside the package")
+    return read_regular_file(target, budget)
+
+
+def _hash_matches(row: dict[str, Any], raw: bytes) -> bool:
+    """Resolve an unambiguous AR-010 digest from its named field, declaration or prefix."""
+    algorithms = {
+        a.replace("_", ""): a
+        for a in ("sha256", "sha384", "sha512", "sha3_256", "sha3_384", "sha3_512")
+    }
+
+    def algorithm(value: object) -> str:
+        if not isinstance(value, str):
+            return ""
+        return algorithms.get(value.strip().lower().replace("-", "").replace("_", ""), "")
+
+    fields = [(algorithm(key), value) for key, value in row.items() if algorithm(key)]
+    legacy = {"md5", "sha1", "sha224"}
+    if any(key.strip().lower().replace("-", "").replace("_", "") in legacy for key in row):
+        return False
+    if len(fields) > 1:
+        return False
+    names = set()
+    if fields:
+        name, digest = fields[0]
+        names.add(name)
+    else:
+        digest = row.get("hash", row.get("digest"))
+    if not isinstance(digest, str):
+        return False
+    for key in ("hash_algorithm", "algorithm"):
+        if key in row:
+            names.add(algorithm(row[key]))
+    if ":" in digest:
+        prefix, digest = digest.split(":", 1)
+        names.add(algorithm(prefix))
+    if len(names) != 1 or "" in names:
+        return False
+    return hashlib.new(names.pop(), raw).hexdigest() == digest.lower()
 
 
 def _ends_at_iend(raw: bytes) -> bool:
@@ -346,13 +422,7 @@ def _measure(
             raise CannotMeasure("media exceeds aggregate read budget")
         budget -= len(raw)
         observed[identity] = hashlib.sha256(raw).hexdigest()
-        algorithm, digest, issues = _identify(row)
-        matches = (
-            not issues
-            and algorithm in _DIGEST_LENGTH
-            and isinstance(digest, str)
-            and hashlib.new(str(algorithm), raw).hexdigest() == digest.lower()
-        )
+        matches = _hash_matches(row, raw)
         if role == "screenshot":
             _check(states, "screenshot-hash", matches, identity)
             _screenshot(states, row, raw, identity)

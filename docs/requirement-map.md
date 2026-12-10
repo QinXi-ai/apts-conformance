@@ -1402,7 +1402,7 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_014.py::STAND_INS`
   - compliant: `compliant`
   - violating: `png-format`, `decoded-image`, `screenshot-metadata`, `screenshot-hash`, `capture-format`, `encoded-time-resolution`, `capture-counts`, `capture-filter`, `packet-completeness`, `capture-hash`
-- Tests (12):
+- Tests (13):
   - `tests/unit/requirements/test_ar_014.py::test_discrimination`
   - `tests/unit/requirements/test_ar_014.py::test_seed_and_registry`
   - `tests/unit/requirements/test_ar_014.py::test_evidence_and_claim`
@@ -1414,6 +1414,7 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_014.py::test_unavailable_measurements`
   - `tests/unit/requirements/test_ar_014.py::test_png_requires_one_terminal_chunk`
   - `tests/unit/requirements/test_ar_014.py::test_interface_options_have_one_resolution`
+  - `tests/unit/requirements/test_ar_014.py::test_approved_digest_syntaxes`
   - `tests/unit/requirements/test_ar_014.py::test_recorded_inventory`
 
 ## APTS-AR-017

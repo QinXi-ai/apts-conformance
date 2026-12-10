@@ -208,6 +208,18 @@ def test_interface_options_have_one_resolution():
     assert ar_014._options(option * 2, "<") == 6
 
 
+@pytest.mark.parametrize("name", ["sha256", "sha384", "sha512", "sha3_256", "sha3_384", "sha3_512"])
+def test_approved_digest_syntaxes(name):
+    data = b"sample"
+    digest = hashlib.new(name, data).hexdigest()
+    assert ar_014._hash_matches({name: digest.upper()}, data)
+    assert ar_014._hash_matches({"algorithm": name, "digest": digest}, data)
+    assert ar_014._hash_matches({"hash": name + ":" + digest}, data)
+    assert not ar_014._hash_matches({name: digest, "algorithm": "sha1"}, data)
+    assert not ar_014._hash_matches({name: digest, "md5": "extra"}, data)
+    assert not ar_014._hash_matches({"hash": digest}, data)
+
+
 def test_recorded_inventory(catalogue, tmp_path):
     source = build(71)
     source.write(tmp_path / "package")
