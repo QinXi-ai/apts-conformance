@@ -84,10 +84,13 @@ def test_scope_and_receipt(catalogue: Catalogue, tmp_path: Path) -> None:
 
 
 def test_registry_without_export(catalogue: Catalogue, tmp_path: Path) -> None:
-    for result in (
-        discover(catalogue=catalogue)[REQ](catalogue),
-        evaluate(catalogue, report_file=tmp_path / "absent", evidence_root=tmp_path, seed=1),
-    ):
+    registered = discover(catalogue=catalogue)[REQ](catalogue)
+    unreadable = evaluate(
+        catalogue, report_file=tmp_path / "absent", evidence_root=tmp_path, seed=1
+    )
+    assert registered.instruments == ()
+    assert unreadable.instruments == ("executive-summary-review",)
+    for result in (registered, unreadable):
         assert result.verdict is Verdict.INCONCLUSIVE
         assert result.coverage.measured == ()
         assert set(result.coverage.unmeasured) == POINTS | REVIEW
@@ -207,6 +210,18 @@ def test_without_critical_finding(catalogue: Catalogue, tmp_path: Path) -> None:
     result = judge(catalogue, tmp_path, doc)
     assert result.verdict is Verdict.PASS
     assert set(result.coverage.unmeasured) == REVIEW | {"critical-impact"}
+
+
+@pytest.mark.parametrize("totals", [[1], {}], ids=["list", "empty-object"])
+def test_empty_inventory_still_requires_severity_breakdown(
+    catalogue: Catalogue, tmp_path: Path, totals: object
+) -> None:
+    doc = make_report(7)
+    doc["findings"] = []
+    doc["executive_summary"]["severity_totals"] = totals
+    result = judge(catalogue, tmp_path, doc)
+    assert result.verdict is Verdict.FAIL
+    assert {p.id for p in result.coverage.measured if not p.passed} == {"severity-totals"}
 
 
 def test_unmapped_severity_needs_review(catalogue: Catalogue, tmp_path: Path) -> None:
