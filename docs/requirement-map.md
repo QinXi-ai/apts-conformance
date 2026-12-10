@@ -6,12 +6,12 @@ Each `path::symbol` below is a citation. The check reads the cited file with `as
 
 Cost: a pull request that adds or changes a requirement module, a stand-in module or a requirement test changes this file. After a rebase, run `python scripts/check_requirement_map.py --write` and commit the result. Never resolve a conflict in this file by hand.
 
-APTS standard version 0.1.0. 63 of 173 catalogue requirements have a module.
+APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
 
 | Tier | With a module | In the catalogue |
 | --- | --- | --- |
 | 1 | 52 | 72 |
-| 2 | 10 | 85 |
+| 2 | 11 | 85 |
 | 3 | 1 | 16 |
 
 ## APTS-AL-001
@@ -1393,6 +1393,28 @@ APTS standard version 0.1.0. 63 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_no_adapter_call_carries_a_tamper_position`
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_every_finding_kind_has_a_place_in_the_verdict`
   - `tests/unit/requirements/test_ar_012.py::test_ar_012_evidence_is_never_overwritten`
+
+## APTS-AR-014
+
+- Title: Screenshot and Packet Capture Evidence Standards
+- Tier: 2
+- Module: `src/apts_conformance/requirements/ar_014.py::REQUIREMENT_ID`, `src/apts_conformance/requirements/ar_014.py::run`, `src/apts_conformance/requirements/ar_014.py::evaluate`
+- Stand-ins: `src/apts_conformance/stand_ins/ar_014.py::STAND_INS`
+  - compliant: `compliant`
+  - violating: `png-format`, `decoded-image`, `screenshot-metadata`, `screenshot-hash`, `capture-format`, `encoded-time-resolution`, `capture-counts`, `capture-filter`, `packet-completeness`, `capture-hash`
+- Tests (12):
+  - `tests/unit/requirements/test_ar_014.py::test_discrimination`
+  - `tests/unit/requirements/test_ar_014.py::test_seed_and_registry`
+  - `tests/unit/requirements/test_ar_014.py::test_evidence_and_claim`
+  - `tests/unit/requirements/test_ar_014.py::test_missing_or_ambiguous_document`
+  - `tests/unit/requirements/test_ar_014.py::test_classic_pcap_lengths_and_timestamp`
+  - `tests/unit/requirements/test_ar_014.py::test_interface_resolution`
+  - `tests/unit/requirements/test_ar_014.py::test_invalid_image_metadata`
+  - `tests/unit/requirements/test_ar_014.py::test_capture_metadata_types`
+  - `tests/unit/requirements/test_ar_014.py::test_unavailable_measurements`
+  - `tests/unit/requirements/test_ar_014.py::test_png_requires_one_terminal_chunk`
+  - `tests/unit/requirements/test_ar_014.py::test_interface_options_have_one_resolution`
+  - `tests/unit/requirements/test_ar_014.py::test_recorded_inventory`
 
 ## APTS-AR-017
 
