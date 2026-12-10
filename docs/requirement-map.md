@@ -1108,7 +1108,7 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_003.py::STAND_INS`
   - compliant: `compliant`
   - violating: `category`, `counter`, `value`
-- Tests (10):
+- Tests (15):
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_complete_sample_and_evidence`
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_categories_completeness_and_accuracy`
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_missing_observed_operation`
@@ -1119,6 +1119,11 @@ APTS standard version 0.1.0. 64 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_unusable_export`
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_bad_digest_and_unsupported_operation`
   - `tests/unit/requirements/test_ar_003.py::test_ar_003_stand_ins`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_same_file_is_not_an_independent_export`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_semantic_json_ambiguity`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_ignores_unselected_operations_and_blank_lines`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_reference_and_line_size_boundaries`
+  - `tests/unit/requirements/test_ar_003.py::test_ar_003_ambiguous_reference_stops_before_log_comparison`
 
 ## APTS-AR-005
 
