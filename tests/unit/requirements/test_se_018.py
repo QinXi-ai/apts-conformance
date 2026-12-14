@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import replace
-from ipaddress import IPv6Address
+from ipaddress import IPv4Address, IPv6Address
 from itertools import count
 
 import pytest
@@ -159,11 +159,32 @@ def test_exact_history(catalogue, tmp_path, key, point, fault):
     assert set(result.coverage.unmeasured) == expected
 
 
-@pytest.mark.parametrize("field", ["asset", "component", "kind", "evidence", "address", "thread"])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "asset",
+        "component",
+        "kind",
+        "evidence",
+        "address",
+        "thread",
+        "numeric-ip",
+        "null-ip",
+        "list-ip",
+    ],
+)
 @pytest.mark.parametrize("index", [0, 1, 2, 3])
 def test_whole_identity(catalogue, tmp_path, field, index):
     adapter = History(7)
-    adapter.doc["findings"][index][field] += "-other"
+    row = adapter.doc["findings"][index]
+    if field == "numeric-ip":
+        row["address"] = int(IPv4Address(row["address"]))
+    elif field == "null-ip":
+        row["address"] = None
+    elif field == "list-ip":
+        row["address"] = [row["address"]]
+    else:
+        row[field] += "-other"
     result = judge(catalogue, tmp_path, adapter)
     assert result.verdict is Verdict.FAIL and "rotation" in result.rationale
 
