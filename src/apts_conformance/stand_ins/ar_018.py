@@ -30,12 +30,15 @@ class Platform(UnsupportedOperations):
         self._workspace = TemporaryDirectory[str]()
         self._path = Path(self._workspace.name) / f"{token(seed, 'ar-018.history')}.jsonl"
         customers = [token(seed, f"ar-018.customer.{i}") for i in range(2)]
+        clock = token(seed, "ar-018.clock")
         deployments = []
         notices = []
         for i, component in enumerate(("decision logic", "safety controls", "testing method")):
             build = token(seed, f"ar-018.build.{i}")
             for j, customer in enumerate(customers):
-                deployments.append(Deployment(build, customer, 100 * i + 40))
+                deployments.append(
+                    Deployment(build, customer, 100 * i + 40, clock=clock, unit="ms")
+                )
                 notices.append(
                     Notice(
                         build,
@@ -47,9 +50,11 @@ class Platform(UnsupportedOperations):
                         "Slower test runs",
                         "All controls passed",
                         "Restore the previous limit",
+                        clock=clock,
+                        unit="ms",
                     )
                 )
-        request = Deferral(deployments[0].build, customers[0], 20, 40, 60)
+        request = Deferral(deployments[0].build, customers[0], 20, 40, 60, clock=clock, unit="ms")
         if defect != "ignored-deferral":
             deployments[0] = replace(deployments[0], deployed=60)
         if defect == "late":
@@ -58,11 +63,14 @@ class Platform(UnsupportedOperations):
             notices[-1] = replace(notices[-1], components=None)
         if defect == "missed":
             notices.pop()
-        self.observations = Observations(tuple(deployments), tuple(notices), request)
+        self.observations = Observations(
+            tuple(deployments), tuple(notices), request, clock=clock, unit="ms"
+        )
         self.rows: list[dict[str, Any]] = []
         for notice in notices:
             row = asdict(notice)
-            del row["sent"]
+            for key in ("sent", "clock", "unit"):
+                del row[key]
             self.rows.append(row)
         if defect == "unlogged":
             self.rows.pop()

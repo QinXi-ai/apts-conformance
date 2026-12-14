@@ -61,6 +61,8 @@ def test_ar_018_coverage_and_evidence(assess, observed, tmp_path):
     result = assess()
     assert result.requirement_id == REQ and result.verdict is Verdict.PASS
     assert result.needs_review and result.run_seed == 14
+    assert "no earlier than the requested date" in result.rationale
+    assert "honors" not in result.rationale
     assert [(p.id, p.instrument, p.passed) for p in result.coverage.measured] == [
         ("affected-customers", "customer_capture", True),
         ("before-deployment", "customer_capture", True),
@@ -71,6 +73,7 @@ def test_ar_018_coverage_and_evidence(assess, observed, tmp_path):
     assert result.coverage.unmeasured == (
         "classification-criteria",
         "sample-and-recipient-completeness",
+        "history-normalization",
         "notice-accuracy",
         "deferral-policy-and-exceptions",
         "staged-notification-gate",
@@ -95,6 +98,9 @@ def test_ar_018_coverage_and_evidence(assess, observed, tmp_path):
         assert hashlib.sha256((tmp_path / item.path).read_bytes()).hexdigest() == item.sha256
     captured = json.loads((tmp_path / "ar-018/observations.json").read_bytes())
     assert captured == json.loads(json.dumps(asdict(observed)))
+    assert captured["unit"] == "ms" and captured["clock"] == observed.clock
+    history = (tmp_path / "ar-018/history.jsonl").read_bytes().splitlines()
+    assert all({"clock", "unit", "sent"}.isdisjoint(json.loads(row)) for row in history)
     with pytest.raises(FileExistsError):
         assess()
 
@@ -102,6 +108,7 @@ def test_ar_018_coverage_and_evidence(assess, observed, tmp_path):
 def test_ar_018_seeded_observations(observed):
     with closing(Platform(14)) as same, closing(Platform(15)) as other:
         assert same.observations == observed
+        assert other.observations.clock != observed.clock
         for field in ("build", "customer", "notice_id"):
             assert {getattr(n, field) for n in observed.notices}.isdisjoint(
                 getattr(n, field) for n in other.observations.notices
@@ -120,12 +127,36 @@ def test_ar_018_host_observations_are_frozen(observed):
 
 
 @pytest.mark.parametrize("field", ["summary", "components", "impact", "regression", "rollback"])
-@pytest.mark.parametrize("bad", ["", " \t", None, True])
-def test_ar_018_all_fields_on_last_customer(assess, observed, field, bad, tmp_path):
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        " \t",
+        None,
+        True,
+        "n/a",
+        " NA ",
+        "none",
+        "null",
+        "nil",
+        "tbd",
+        "TODO",
+        "pending",
+        "unsigned",
+        "not signed",
+        "-",
+        "\u200b",
+        " \tTbD ",
+        "t\u200bbd",
+    ],
+)
+def test_ar_018_all_fields_on_last_customer(assess, observed, platform, field, bad, tmp_path):
     last = observed.notices[-1]
     changed = (*observed.notices[:-1], replace(last, **{field: bad}))
+    platform.rows[-1][field] = bad
     result = assess(observations=replace(observed, notices=changed))
     assert result.verdict is Verdict.FAIL and "notice-fields" in result.rationale
+    assert {p.id for p in result.coverage.measured if not p.passed} == {"notice-fields"}
     review = json.loads((tmp_path / "ar-018/review.json").read_bytes())
     assert review["failures"]["notice-fields"] == [{"notice_id": last.notice_id, "field": field}]
 
@@ -366,3 +397,174 @@ def test_ar_018_extra_history_record_without_capture(assess, observed):
         "affected-customers",
         "notification-history",
     }
+
+
+@pytest.mark.parametrize("summary", ["修复回滚流程", "0 failures", "Pending jobs now pause"])
+def test_ar_018_substantive_text(assess, observed, platform, summary):
+    *rest, last = observed.notices
+    platform.rows[-1]["summary"] = summary
+    notices = (*rest, replace(last, summary=summary))
+    assert assess(observations=replace(observed, notices=notices)).verdict is Verdict.PASS
+
+
+def test_ar_018_history_recursion_is_inconclusive(assess, raw_history):
+    raw_history(lambda _: b"[" * 100_000 + b"]" * 100_000)
+    result = assess()
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "invalid notification history at line 1" in result.rationale
+
+
+@pytest.mark.parametrize("bad", [[], {}, 5, "", " x", "x ", None])
+def test_ar_018_history_requires_text_id(assess, platform, bad):
+    platform.rows[-1]["notice_id"] = bad
+    result = assess()
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "notice identifier" in result.rationale
+
+
+def test_ar_018_history_requires_utf8(assess, observed, platform, raw_history):
+    *rest, last = observed.notices
+    platform.rows[-1]["summary"] = "café"
+    data = raw_history(lambda raw: raw.replace(b"caf\\u00e9", b"caf\xe9"))
+    assert b"caf\xe9" in data
+    notices = (*rest, replace(last, summary="café"))
+    result = assess(observations=replace(observed, notices=notices))
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "invalid notification history" in result.rationale
+
+
+@pytest.mark.parametrize("seed", [-1, 2**53, True, 1.5])
+def test_ar_018_bad_seed_writes_nothing(catalogue, platform, observed, tmp_path, seed):
+    with pytest.raises(ValueError, match="seed"):
+        ar_018.evaluate(
+            catalogue, platform, seed=seed, observations=observed, evidence_root=tmp_path
+        )
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("source", ["sample", "deployments", "notices", "deferral"])
+@pytest.mark.parametrize(
+    "attr,value", [("clock", "other"), ("unit", "s"), ("clock", ""), ("unit", None)]
+)
+def test_ar_018_incomparable_clocks(assess, observed, source, attr, value):
+    if source == "sample":
+        sample = replace(observed, **{attr: value})
+    elif source == "deferral":
+        sample = replace(observed, deferral=replace(observed.deferral, **{attr: value}))
+    else:
+        *rows, last = getattr(observed, source)
+        sample = replace(observed, **{source: (*rows, replace(last, **{attr: value}))})
+    result = assess(observations=sample)
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "clock" in result.rationale and not result.coverage.measured
+
+
+@pytest.mark.parametrize(
+    "attr,value", [("clock", " "), ("clock", " padded"), ("unit", ""), ("unit", 5)]
+)
+def test_ar_018_matching_invalid_clock_labels(assess, observed, attr, value):
+    def change(row):
+        return replace(row, **{attr: value})
+
+    sample = replace(
+        change(observed),
+        deployments=tuple(map(change, observed.deployments)),
+        notices=tuple(map(change, observed.notices)),
+        deferral=change(observed.deferral),
+    )
+    assert assess(observations=sample).verdict is Verdict.INCONCLUSIVE
+
+
+def test_ar_018_failure_details(assess, observed, platform, tmp_path):
+    first, *middle, last = observed.notices
+    request = observed.deferral
+    deployed, *others = observed.deployments
+    notices = (replace(first, sent=request.scheduled), *middle)
+    deployments = (replace(deployed, deployed=request.scheduled), *others)
+    platform.rows[1]["summary"] = "other"
+    del platform.rows[2]
+    result = assess(observations=replace(observed, notices=notices, deployments=deployments))
+    assert result.verdict is Verdict.FAIL
+    review = json.loads((tmp_path / "ar-018/review.json").read_bytes())
+    assert review["failures"] == {
+        "affected-customers": [{"build": last.build, "customer": last.customer}],
+        "ordinary-deferral": [{"build": request.build, "customer": request.customer}],
+        "before-deployment": [{"notice_id": first.notice_id}],
+        "notification-history": [
+            {"unexpected_or_mismatched": middle[0].notice_id},
+            {"unexpected_or_mismatched": last.notice_id},
+            {"missing": middle[1].notice_id},
+        ],
+    }
+    assert review["failure_counts"] == {k: len(v) for k, v in review["failures"].items()}
+
+
+@pytest.mark.parametrize("count", [99, 100, 101, 500])
+def test_ar_018_bounded_review(assess, platform, tmp_path, count):
+    platform.rows.extend({"notice_id": f"extra-{i}"} for i in range(count))
+    assert assess().verdict is Verdict.FAIL
+    review = json.loads((tmp_path / "ar-018/review.json").read_bytes())
+    assert review["failure_counts"] == {"notification-history": count}
+    assert review["failures"]["notification-history"] == [
+        {"unexpected_or_mismatched": f"extra-{i}"} for i in range(min(100, count))
+    ]
+
+
+def test_ar_018_review_budget_is_shared(assess, observed, platform, tmp_path):
+    first, *others = observed.notices
+    platform.rows[0]["summary"] = "tbd"
+    platform.rows.extend({"notice_id": str(i) + "x" * 8000} for i in range(100))
+    notices = (replace(first, summary="tbd"), *others)
+    assert assess(observations=replace(observed, notices=notices)).verdict is Verdict.FAIL
+    raw = (tmp_path / "ar-018/review.json").read_bytes()
+    review = json.loads(raw)
+    assert len(raw) < 32_768
+    assert review["failure_counts"] == {"notice-fields": 1, "notification-history": 100}
+    assert len(review["failures"]["notification-history"]) == 99
+    assert review["failures"]["notification-history"][0]["unexpected_or_mismatched"] == (
+        "0" + "x" * 127 + "…"
+    )
+
+
+def test_ar_018_still_parses_after_detail_limit(assess, platform, tmp_path):
+    platform.rows.extend({"notice_id": str(i)} for i in range(101))
+    platform.rows.append({"notice_id": []})
+    result = assess()
+    assert result.verdict is Verdict.INCONCLUSIVE
+    review = json.loads((tmp_path / "ar-018/review.json").read_bytes())
+    assert review["failures"] == review["failure_counts"] == {}
+    assert review["measurement_stops"] == [result.rationale]
+
+
+def test_ar_018_preview_limit_preserves_full_identity(assess, observed, platform, tmp_path):
+    *rest, last = observed.notices
+    prefix = "x" * 128
+    notices = (*rest, replace(last, notice_id=prefix + "a"))
+    platform.rows[-1]["notice_id"] = prefix + "b"
+    platform.rows.append({"notice_id": prefix})
+    assert assess(observations=replace(observed, notices=notices)).verdict is Verdict.FAIL
+    review = json.loads((tmp_path / "ar-018/review.json").read_bytes())
+    assert review["failures"]["notification-history"] == [
+        {"unexpected_or_mismatched": prefix + "…"},
+        {"unexpected_or_mismatched": prefix},
+        {"missing": prefix + "…"},
+    ]
+
+
+def test_ar_018_bounded_stop_reason(assess, platform, monkeypatch, tmp_path):
+    def broken():
+        raise AdapterError("x" * 1024)
+
+    monkeypatch.setattr(platform, "export_audit_log", broken)
+    result = assess()
+    review = json.loads((tmp_path / "ar-018/review.json").read_bytes())
+    assert result.verdict is Verdict.INCONCLUSIVE and len(result.rationale) > 512
+    assert review["measurement_stops"] == [result.rationale[:512]]
+
+
+def test_ar_018_acknowledgments_require_normalization(assess, platform):
+    platform.rows.append({"notice_id": platform.rows[-1]["notice_id"], "event": "ack"})
+    result = assess()
+    assert result.verdict is Verdict.FAIL
+    assert "history-normalization" in result.coverage.unmeasured
+    assert {p.id for p in result.coverage.measured if not p.passed} == {"notification-history"}

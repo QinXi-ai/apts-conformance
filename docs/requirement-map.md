@@ -2804,7 +2804,7 @@ APTS standard version 0.1.0. 106 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_018.py::STAND_INS`
   - compliant: `compliant`
   - violating: `missed`, `late`, `incomplete`, `ignored-deferral`, `unlogged`
-- Tests (30):
+- Tests (44):
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_discriminates`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_coverage_and_evidence`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_seeded_observations`
@@ -2835,6 +2835,20 @@ APTS standard version 0.1.0. 106 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_order_and_platform_timestamps_are_irrelevant`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_missing_customer_does_not_hide_other_failures`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_extra_history_record_without_capture`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_substantive_text`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_recursion_is_inconclusive`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_requires_text_id`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_requires_utf8`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_bad_seed_writes_nothing`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_incomparable_clocks`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_matching_invalid_clock_labels`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_failure_details`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_bounded_review`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_review_budget_is_shared`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_still_parses_after_detail_limit`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_preview_limit_preserves_full_identity`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_bounded_stop_reason`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_acknowledgments_require_normalization`
 
 ## APTS-AR-020
 

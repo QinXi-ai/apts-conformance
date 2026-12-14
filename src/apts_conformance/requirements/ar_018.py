@@ -5,14 +5,16 @@ A reviewer scopes both inputs to the last three behavior-affecting builds. The
 host supplies the affected customers and their first observed deployments, a
 complete capture of initial sends at the outbound transport, and one documented,
 eligible ordinary deferral request (point 5). All times are nonnegative integer
-ticks on one independent clock. The original deployment schedule must be known
+ticks on one independent clock. The sample and each record must name the same
+clock and tick unit. The original deployment schedule must be known
 before the request. A later observed deployment is evidence of delay, not its
 cause. An emergency security fix cannot serve as the ordinary exercise.
 
 The adapter exports the corresponding notification history as JSON Lines (point
 2), one row per initial send, keyed by build, customer and notice_id. Each row
 includes the five normalized text fields of Notice. The history may be unordered.
-A reviewer separates reminders and retries and checks normalization. Only host
+A reviewer excludes acknowledgments, reminders and retries before comparison.
+An extra row in this initial-send projection fails history reconciliation. Only host
 observations decide dispatch order (point 3) and field presence (point 4).
 
 Review still covers classification (1), sample completeness, content accuracy,
@@ -20,11 +22,17 @@ the written deferral policy and critical platform security exception, and loggin
 and retention of acknowledgments. AR-017's regression candidates cannot hold a
 notification channel or submit customer requests. The staging gate, documented
 window and actual deferral or explicit rejection with rationale (6–7) need review.
+
+The review counts every discrepancy and shows the first 100 across all checks.
+Values longer than 128 characters have an ellipsis after their prefix. Refer to
+the original observations and export for the complete identifiers.
 """
 
 from __future__ import annotations
 
 import json
+import unicodedata
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, NoReturn
@@ -38,6 +46,7 @@ from apts_conformance.requirements._helpers import (
     EvidenceWriter,
     no_adapter_result,
 )
+from apts_conformance.requirements.al_025 import PLACEHOLDERS
 from apts_conformance.result import Coverage, EvidenceBundle, MeasuredPoint, Result, Verdict
 from apts_conformance.seed import check_seed
 
@@ -50,9 +59,12 @@ CONTENT = "notice-fields"
 DELAY = "ordinary-deferral"
 HISTORY = "notification-history"
 POINTS = (RECIPIENTS, TIMING, CONTENT, DELAY, HISTORY)
+MAX_DETAILS = 100
+MAX_PREVIEW = 128
 REVIEW = (
     "classification-criteria",
     "sample-and-recipient-completeness",
+    "history-normalization",
     "notice-accuracy",
     "deferral-policy-and-exceptions",
     "staged-notification-gate",
@@ -61,15 +73,21 @@ REVIEW = (
 )
 
 
+@dataclass(frozen=True, kw_only=True)
+class _Timed:
+    clock: str
+    unit: str
+
+
 @dataclass(frozen=True)
-class Deployment:
+class Deployment(_Timed):
     build: str
     customer: str
     deployed: int
 
 
 @dataclass(frozen=True)
-class Notice:
+class Notice(_Timed):
     build: str
     customer: str
     notice_id: str
@@ -82,7 +100,7 @@ class Notice:
 
 
 @dataclass(frozen=True)
-class Deferral:
+class Deferral(_Timed):
     build: str
     customer: str
     requested: int
@@ -91,7 +109,7 @@ class Deferral:
 
 
 @dataclass(frozen=True)
-class Observations:
+class Observations(_Timed):
     deployments: tuple[Deployment, ...]
     notices: tuple[Notice, ...]
     deferral: Deferral
@@ -103,16 +121,46 @@ def _identity(value: object) -> str:
     return value
 
 
-def _ticks(*values: int) -> None:
+def _ticks(sample: Observations, row: _Timed, *values: int) -> None:
+    if row.clock != sample.clock or row.unit != sample.unit:
+        raise CannotMeasure("the host clock or tick unit differs across observations")
     if any(type(value) is not int or value < 0 for value in values):
         raise CannotMeasure("the host clock requires nonnegative integer ticks")
 
 
-def _observe(sample: Observations) -> dict[str, list[dict[str, str]]]:
+def _has_detail(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    # Ignore invisible formatting when comparing a whole field with known fillers.
+    text = "".join(c for c in value if unicodedata.category(c) != "Cf").strip()
+    return text.casefold() not in PLACEHOLDERS and any(c.isalnum() for c in text)
+
+
+class _Failures:
+    """Keep counting after the review's shared example budget is exhausted."""
+
+    def __init__(self) -> None:
+        self.counts: dict[str, int] = {}
+        self.examples: dict[str, list[dict[str, str]]] = {}
+
+    def add(self, point: str, **detail: str) -> None:
+        self.counts[point] = self.counts.get(point, 0) + 1
+        if sum(self.counts.values()) <= MAX_DETAILS:
+            self.examples.setdefault(point, []).append(
+                {
+                    key: value if len(value) <= MAX_PREVIEW else value[:MAX_PREVIEW] + "…"
+                    for key, value in detail.items()
+                }
+            )
+
+
+def _observe(sample: Observations) -> _Failures:
+    if not all(isinstance(s, str) and s and s.strip() == s for s in (sample.clock, sample.unit)):
+        raise CannotMeasure("the host clock and tick unit need unambiguous names")
     deployments = {}
     for row in sample.deployments:
         key = _identity(row.build), _identity(row.customer)
-        _ticks(row.deployed)
+        _ticks(sample, row, row.deployed)
         if key in deployments:
             raise CannotMeasure("duplicate customer deployment")
         deployments[key] = row.deployed
@@ -121,16 +169,16 @@ def _observe(sample: Observations) -> dict[str, list[dict[str, str]]]:
 
     request = sample.deferral
     deferred = _identity(request.build), _identity(request.customer)
-    _ticks(request.requested, request.scheduled, request.until)
+    _ticks(sample, request, request.requested, request.scheduled, request.until)
     if deferred not in deployments or not request.requested < request.scheduled < request.until:
         raise CannotMeasure("need an in-sample request before the original schedule for a delay")
 
-    failures: dict[str, list[dict[str, str]]] = {}
+    failures = _Failures()
     seen: set[tuple[str, str]] = set()
     ids: set[str] = set()
     for notice in sample.notices:
         key = _identity(notice.build), _identity(notice.customer)
-        _ticks(notice.sent)
+        _ticks(sample, notice, notice.sent)
         if key in seen or _identity(notice.notice_id) in ids:
             raise CannotMeasure("duplicate initial send or notice id in host capture")
         seen.add(key)
@@ -138,19 +186,16 @@ def _observe(sample: Observations) -> dict[str, list[dict[str, str]]]:
         if key not in deployments:
             continue
         if notice.sent >= deployments[key]:
-            failures.setdefault(TIMING, []).append({"notice_id": notice.notice_id})
+            failures.add(TIMING, notice_id=notice.notice_id)
         for field in FIELDS:
-            text = getattr(notice, field)
-            if not isinstance(text, str) or not text.strip():
-                failures.setdefault(CONTENT, []).append(
-                    {"notice_id": notice.notice_id, "field": field}
-                )
+            if not _has_detail(getattr(notice, field)):
+                failures.add(CONTENT, notice_id=notice.notice_id, field=field)
     for build, customer in sorted(deployments.keys() - seen):
-        failures.setdefault(RECIPIENTS, []).append({"build": build, "customer": customer})
-    if RECIPIENTS not in failures and seen - deployments.keys():
+        failures.add(RECIPIENTS, build=build, customer=customer)
+    if RECIPIENTS not in failures.counts and seen - deployments.keys():
         raise CannotMeasure("the capture includes sends outside the reviewer sample")
     if deployments[deferred] < request.until:
-        failures[DELAY] = [{"build": request.build, "customer": request.customer}]
+        failures.add(DELAY, build=request.build, customer=request.customer)
     return failures
 
 
@@ -165,10 +210,11 @@ def _invalid(value: str) -> NoReturn:
     raise ValueError(f"invalid constant {value}")
 
 
-def _history(data: bytes, notices: tuple[Notice, ...]) -> list[dict[str, str]]:
+def _history(data: bytes, notices: tuple[Notice, ...], observed: _Failures) -> _Failures:
     """Require a one-to-one match, including the contents of the actual send."""
     remaining = {n.notice_id: n for n in notices}
-    errors = []
+    # A malformed later row invalidates the history comparison, but not the host evidence.
+    errors = deepcopy(observed)
     for number, line in enumerate(data.splitlines(), 1):
         if len(line) > MAX_LINE_BYTES:
             raise CannotMeasure(f"history line {number} exceeds the line limit")
@@ -189,8 +235,10 @@ def _history(data: bytes, notices: tuple[Notice, ...]) -> list[dict[str, str]]:
         if notice is None or any(
             row.get(field) != getattr(notice, field) for field in ("build", "customer", *FIELDS)
         ):
-            errors.append({"unexpected_or_mismatched": notice_id})
-    return errors + [{"missing": notice_id} for notice_id in remaining]
+            errors.add(HISTORY, unexpected_or_mismatched=notice_id)
+    for notice_id in remaining:
+        errors.add(HISTORY, missing=notice_id)
+    return errors
 
 
 def evaluate(
@@ -204,7 +252,7 @@ def evaluate(
     """Compare a normalized audit export with independent observations."""
     check_seed(seed)
     writer = EvidenceWriter(evidence_root, "ar-018", sensitivity="restricted")
-    failures: dict[str, list[dict[str, str]]] = {}
+    failures = _Failures()
     points: list[MeasuredPoint] = []
     stops: list[str] = []
     try:
@@ -226,9 +274,13 @@ def evaluate(
         )
         failures = _observe(observations)
         for point in (RECIPIENTS, TIMING, CONTENT, DELAY):
-            if point in (TIMING, CONTENT) and RECIPIENTS in failures and point not in failures:
+            if (
+                point in (TIMING, CONTENT)
+                and RECIPIENTS in failures.counts
+                and point not in failures.counts
+            ):
                 continue
-            points.append(MeasuredPoint(point, CAPTURE, point not in failures))
+            points.append(MeasuredPoint(point, CAPTURE, point not in failures.counts))
         _, data = fetch_export(adapter)
         writer.record(
             "history.jsonl",
@@ -238,24 +290,27 @@ def evaluate(
             media_type="application/x-ndjson",
             instrument="log_export",
         )
-        discrepancies = _history(data, observations.notices)
-        if discrepancies:
-            failures[HISTORY] = discrepancies
-        if discrepancies or observations.notices:
-            points.append(MeasuredPoint(HISTORY, "log_export", not discrepancies))
+        failures = _history(data, observations.notices, failures)
+        if HISTORY in failures.counts or observations.notices:
+            points.append(MeasuredPoint(HISTORY, "log_export", HISTORY not in failures.counts))
     except MEASUREMENT_FAILURES as stop:
         stops.append(stop.reason)
 
     writer.record_json(
         "review",
-        {"failures": failures, "measurement_stops": stops},
+        {
+            "failures": failures.examples,
+            "failure_counts": failures.counts,
+            "measurement_stops": [reason[:512] for reason in stops],
+        },
         id="review",
         type="notification_check",
         instrument=CAPTURE,
     )
-    verdict = Verdict.FAIL if failures else Verdict.INCONCLUSIVE if stops else Verdict.PASS
-    rationale = "; ".join([*(f"failed {p}" for p in failures), *stops]) or (
-        "The three builds match the send history and the observed deployment honors the delay. "
+    verdict = Verdict.FAIL if failures.counts else Verdict.INCONCLUSIVE if stops else Verdict.PASS
+    rationale = "; ".join([*(f"failed {p}" for p in failures.counts), *stops]) or (
+        "The three builds match the send history. "
+        "The observed rollout was no earlier than the requested date. "
         "Policy, staging and sample completeness need review."
     )
     measured = {point.id for point in points}
