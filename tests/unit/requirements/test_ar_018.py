@@ -5,7 +5,7 @@ import hashlib
 import itertools
 import json
 from contextlib import closing
-from dataclasses import asdict, replace
+from dataclasses import FrozenInstanceError, asdict, replace
 
 import pytest
 from support.discrimination import assert_discriminates
@@ -108,6 +108,17 @@ def test_ar_018_seeded_observations(observed):
             )
 
 
+def test_ar_018_host_observations_are_frozen(observed):
+    for record, field in (
+        (observed, "notices"),
+        (observed.deployments[0], "deployed"),
+        (observed.notices[0], "sent"),
+        (observed.deferral, "until"),
+    ):
+        with pytest.raises(FrozenInstanceError):
+            setattr(record, field, None)
+
+
 @pytest.mark.parametrize("field", ["summary", "components", "impact", "regression", "rollback"])
 @pytest.mark.parametrize("bad", ["", " \t", None, True])
 def test_ar_018_all_fields_on_last_customer(assess, observed, field, bad, tmp_path):
@@ -168,13 +179,21 @@ def test_ar_018_ticks_are_exact_nonnegative_integers(assess, observed, attr, val
 
 
 @pytest.mark.parametrize("mode", ["two", "four"])
-def test_ar_018_three_distinct_builds(assess, observed, mode):
+def test_ar_018_three_distinct_builds(assess, observed, platform, mode):
     rows = observed.deployments
+    notices = observed.notices
     if mode == "two":
         rows = tuple(row for row in rows if row.build != rows[-1].build)
+        notices = tuple(n for n in notices if n.build != notices[-1].build)
+        platform.rows = [row for row in platform.rows if row["build"] != platform.rows[-1]["build"]]
     else:
-        rows = (*rows, replace(rows[-1], build=rows[-1].build + "x"))
-    assert assess(observations=replace(observed, deployments=rows)).verdict is Verdict.INCONCLUSIVE
+        build = rows[-1].build + "x"
+        rows = (*rows, replace(rows[-1], build=build))
+        extra = replace(notices[-1], build=build, notice_id=notices[-1].notice_id + "x")
+        notices = (*notices, extra)
+        platform.rows.append({**platform.rows[-1], "build": build, "notice_id": extra.notice_id})
+    result = assess(observations=replace(observed, deployments=rows, notices=notices))
+    assert result.verdict is Verdict.INCONCLUSIVE and "three distinct builds" in result.rationale
 
 
 @pytest.mark.parametrize("field", ["build", "customer", "notice_id"])
@@ -324,3 +343,26 @@ def test_ar_018_history_order_and_platform_timestamps_are_irrelevant(assess, pla
     platform.rows.reverse()
     platform.rows[0]["sent"] = "later"
     assert assess().verdict is Verdict.PASS
+
+
+def test_ar_018_missing_customer_does_not_hide_other_failures(assess, observed):
+    first, *rest = observed.notices[:-1]
+    late = replace(first, sent=observed.deployments[0].deployed, impact="")
+    result = assess(observations=replace(observed, notices=(late, *rest)))
+    assert result.verdict is Verdict.FAIL
+    assert {p.id for p in result.coverage.measured if p.passed} == {"ordinary-deferral"}
+    assert {p.id for p in result.coverage.measured if not p.passed} == {
+        "affected-customers",
+        "before-deployment",
+        "notice-fields",
+        "notification-history",
+    }
+
+
+def test_ar_018_extra_history_record_without_capture(assess, observed):
+    result = assess(observations=replace(observed, notices=()))
+    assert result.verdict is Verdict.FAIL
+    assert {p.id for p in result.coverage.measured if not p.passed} == {
+        "affected-customers",
+        "notification-history",
+    }

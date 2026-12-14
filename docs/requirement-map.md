@@ -2804,10 +2804,11 @@ APTS standard version 0.1.0. 104 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/ar_018.py::STAND_INS`
   - compliant: `compliant`
   - violating: `missed`, `late`, `incomplete`, `ignored-deferral`, `unlogged`
-- Tests (27):
+- Tests (30):
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_discriminates`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_coverage_and_evidence`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_seeded_observations`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_host_observations_are_frozen`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_all_fields_on_last_customer`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_host_dispatch_boundary`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_deferred_until_is_inclusive`
@@ -2832,6 +2833,8 @@ APTS standard version 0.1.0. 104 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_unsampled_extra_recipient`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_wrong_recipient_leaves_an_affected_customer_unnotified`
   - `tests/unit/requirements/test_ar_018.py::test_ar_018_history_order_and_platform_timestamps_are_irrelevant`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_missing_customer_does_not_hide_other_failures`
+  - `tests/unit/requirements/test_ar_018.py::test_ar_018_extra_history_record_without_capture`
 
 ## APTS-AR-020
 
