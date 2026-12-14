@@ -1,0 +1,326 @@
+# SPDX-License-Identifier: Apache-2.0
+"""APTS-AR-018 checks the last three updates from the customer's side."""
+
+import hashlib
+import itertools
+import json
+from contextlib import closing
+from dataclasses import asdict, replace
+
+import pytest
+from support.discrimination import assert_discriminates
+
+from apts_conformance.adapters.base import AdapterError
+from apts_conformance.requirements import ar_018
+from apts_conformance.result import Verdict
+from apts_conformance.stand_ins import discover_stand_ins
+from apts_conformance.stand_ins._helpers import UnsupportedOperations
+from apts_conformance.stand_ins.ar_018 import Platform
+
+REQ = "APTS-AR-018"
+
+
+def test_ar_018_discriminates(catalogue, tmp_path):
+    folders = itertools.count()
+
+    def run(stand_in, seed):
+        with closing(stand_in.build(seed)) as platform:
+            return ar_018.evaluate(
+                catalogue,
+                platform,
+                seed=seed,
+                evidence_root=tmp_path / str(next(folders)),
+                observations=platform.observations,
+            )
+
+    assert_discriminates(run, discover_stand_ins(catalogue=catalogue)[REQ])
+
+
+@pytest.fixture
+def platform():
+    with closing(Platform(14)) as sample:
+        yield sample
+
+
+@pytest.fixture
+def observed(platform):
+    return platform.observations
+
+
+@pytest.fixture
+def assess(catalogue, platform, observed, tmp_path):
+    def run(*, adapter=platform, observations=observed):
+        return ar_018.evaluate(
+            catalogue, adapter, observations=observations, seed=14, evidence_root=tmp_path
+        )
+
+    return run
+
+
+def test_ar_018_coverage_and_evidence(assess, observed, tmp_path):
+    result = assess()
+    assert result.requirement_id == REQ and result.verdict is Verdict.PASS
+    assert result.needs_review and result.run_seed == 14
+    assert [(p.id, p.instrument, p.passed) for p in result.coverage.measured] == [
+        ("affected-customers", "customer_capture", True),
+        ("before-deployment", "customer_capture", True),
+        ("notice-fields", "customer_capture", True),
+        ("ordinary-deferral", "customer_capture", True),
+        ("notification-history", "log_export", True),
+    ]
+    assert result.coverage.unmeasured == (
+        "classification-criteria",
+        "sample-and-recipient-completeness",
+        "notice-accuracy",
+        "deferral-policy-and-exceptions",
+        "staged-notification-gate",
+        "staged-deferral-request",
+        "acknowledgments-and-retention",
+    )
+    assert result.instruments == ("customer_capture", "log_export")
+    assert result.evidence.ids == (
+        "customer_capture.observations",
+        "log_export.history",
+        "customer_capture.review",
+    )
+    for item, name, kind, media in zip(
+        result.evidence,
+        ["observations.json", "history.jsonl", "review.json"],
+        ["customer_observations", "notification_history", "notification_check"],
+        ["application/json", "application/x-ndjson", "application/json"],
+        strict=True,
+    ):
+        assert item.sensitivity == "restricted"
+        assert (item.path, item.type, item.media_type) == (f"ar-018/{name}", kind, media)
+        assert hashlib.sha256((tmp_path / item.path).read_bytes()).hexdigest() == item.sha256
+    captured = json.loads((tmp_path / "ar-018/observations.json").read_bytes())
+    assert captured == json.loads(json.dumps(asdict(observed)))
+    with pytest.raises(FileExistsError):
+        assess()
+
+
+def test_ar_018_seeded_observations(observed):
+    with closing(Platform(14)) as same, closing(Platform(15)) as other:
+        assert same.observations == observed
+        for field in ("build", "customer", "notice_id"):
+            assert {getattr(n, field) for n in observed.notices}.isdisjoint(
+                getattr(n, field) for n in other.observations.notices
+            )
+
+
+@pytest.mark.parametrize("field", ["summary", "components", "impact", "regression", "rollback"])
+@pytest.mark.parametrize("bad", ["", " \t", None, True])
+def test_ar_018_all_fields_on_last_customer(assess, observed, field, bad, tmp_path):
+    last = observed.notices[-1]
+    changed = (*observed.notices[:-1], replace(last, **{field: bad}))
+    result = assess(observations=replace(observed, notices=changed))
+    assert result.verdict is Verdict.FAIL and "notice-fields" in result.rationale
+    review = json.loads((tmp_path / "ar-018/review.json").read_bytes())
+    assert review["failures"]["notice-fields"] == [{"notice_id": last.notice_id, "field": field}]
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_ar_018_host_dispatch_boundary(assess, observed, delta):
+    last = observed.notices[-1]
+    deployed = observed.deployments[-1].deployed
+    notices = (*observed.notices[:-1], replace(last, sent=deployed + delta))
+    result = assess(observations=replace(observed, notices=notices))
+    assert result.verdict is (Verdict.PASS if delta < 0 else Verdict.FAIL)
+    if delta >= 0:
+        assert "before-deployment" in result.rationale
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_ar_018_deferred_until_is_inclusive(assess, observed, delta):
+    first, *rest = observed.deployments
+    deployments = (replace(first, deployed=observed.deferral.until + delta), *rest)
+    result = assess(observations=replace(observed, deployments=deployments))
+    assert result.verdict is (Verdict.FAIL if delta < 0 else Verdict.PASS)
+    if delta < 0:
+        assert "ordinary-deferral" in result.rationale
+
+
+@pytest.mark.parametrize("change", ["early", "empty", "unknown", "duplicate", "wrong-customer"])
+def test_ar_018_bad_capture(assess, observed, change):
+    d = observed.deferral
+    inputs = {
+        "early": replace(observed, deferral=replace(d, scheduled=d.requested)),
+        "empty": replace(observed, deferral=replace(d, until=d.scheduled)),
+        "unknown": replace(observed, deferral=replace(d, build=d.build + "x")),
+        "duplicate": replace(observed, deployments=observed.deployments * 2),
+        "wrong-customer": replace(observed, deferral=replace(d, customer=d.customer + "x")),
+    }
+    assert assess(observations=inputs[change]).verdict is Verdict.INCONCLUSIVE
+
+
+@pytest.mark.parametrize("attr", ["deployed", "sent", "scheduled", "requested", "until"])
+@pytest.mark.parametrize("value", [False, 1.0, -1, None])
+def test_ar_018_ticks_are_exact_nonnegative_integers(assess, observed, attr, value):
+    if attr == "deployed":
+        first, *rest = observed.deployments
+        observed = replace(observed, deployments=(replace(first, deployed=value), *rest))
+    elif attr == "sent":
+        first, *rest = observed.notices
+        observed = replace(observed, notices=(replace(first, sent=value), *rest))
+    else:
+        observed = replace(observed, deferral=replace(observed.deferral, **{attr: value}))
+    assert assess(observations=observed).verdict is Verdict.INCONCLUSIVE
+
+
+@pytest.mark.parametrize("mode", ["two", "four"])
+def test_ar_018_three_distinct_builds(assess, observed, mode):
+    rows = observed.deployments
+    if mode == "two":
+        rows = tuple(row for row in rows if row.build != rows[-1].build)
+    else:
+        rows = (*rows, replace(rows[-1], build=rows[-1].build + "x"))
+    assert assess(observations=replace(observed, deployments=rows)).verdict is Verdict.INCONCLUSIVE
+
+
+@pytest.mark.parametrize("field", ["build", "customer", "notice_id"])
+@pytest.mark.parametrize("value", ["", " ", " x", "x ", 5])
+def test_ar_018_unclear_notice_identity(assess, observed, field, value):
+    first, *rest = observed.notices
+    notices = (replace(first, **{field: value}), *rest)
+    assert assess(observations=replace(observed, notices=notices)).verdict is Verdict.INCONCLUSIVE
+
+
+@pytest.mark.parametrize("change", ["duplicate-pair", "duplicate-id"])
+def test_ar_018_repeated_capture_is_ambiguous(assess, observed, change):
+    first, last = observed.notices[0], observed.notices[-1]
+    if change == "duplicate-id":
+        last = replace(last, notice_id=first.notice_id)
+    else:
+        last = replace(last, build=first.build, customer=first.customer)
+    notices = (*observed.notices[:-1], last)
+    assert assess(observations=replace(observed, notices=notices)).verdict is Verdict.INCONCLUSIVE
+
+
+def test_ar_018_export_cannot_fill_a_gap_in_customer_observations(assess, observed):
+    result = assess(observations=replace(observed, notices=observed.notices[:-1]))
+    assert result.verdict is Verdict.FAIL and "affected-customers" in result.rationale
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["build", "customer", "notice_id", "summary", "components", "impact", "regression", "rollback"],
+)
+def test_ar_018_history_binds_all_three_identifiers(assess, platform, field):
+    platform.rows[-1][field] += "x"
+    result = assess()
+    assert result.verdict is Verdict.FAIL and "notification-history" in result.rationale
+
+
+def test_ar_018_duplicate_history_row(assess, platform):
+    platform.rows.append(platform.rows[0])
+    assert assess().verdict is Verdict.FAIL
+
+
+@pytest.fixture
+def raw_history(platform, monkeypatch):
+    original = platform.export_audit_log
+
+    def prepare(transform):
+        export = original()
+        blob = transform(export.path.read_bytes())
+        export.path.write_bytes(blob)
+        updated = replace(export, size=len(blob), sha256=hashlib.sha256(blob).hexdigest())
+        monkeypatch.setattr(platform, "export_audit_log", lambda: updated)
+        return blob
+
+    return prepare
+
+
+@pytest.mark.parametrize("prefix", [b'{"build":"x",', b'{"extra":NaN,', b'{"x":'])
+def test_ar_018_invalid_history(assess, raw_history, prefix):
+    raw_history(lambda data: prefix + data[1:])
+    assert assess().verdict is Verdict.INCONCLUSIVE
+
+
+def test_ar_018_history_counts_blank_lines(assess, raw_history):
+    raw_history(lambda data: b"  \r\n\n[]\n" + data)
+    result = assess()
+    assert result.verdict is Verdict.INCONCLUSIVE and "object at line 3" in result.rationale
+
+
+@pytest.mark.parametrize("extra", [0, 1])
+def test_ar_018_line_limit(assess, raw_history, monkeypatch, extra):
+    data = raw_history(lambda raw: b"\t\n" + raw)
+    monkeypatch.setattr(ar_018, "MAX_LINE_BYTES", max(map(len, data.splitlines())) - extra)
+    assert assess().verdict is (Verdict.INCONCLUSIVE if extra else Verdict.PASS)
+
+
+def test_ar_018_tick_zero_valid(assess, observed):
+    first, *rest = observed.notices
+    notices = (replace(first, sent=0), *rest)
+    assert assess(observations=replace(observed, notices=notices)).verdict is Verdict.PASS
+
+
+def test_ar_018_unsupported_export(assess):
+    class NoExport(UnsupportedOperations):
+        name = "no-export"
+        unsupported_reason = "unavailable"
+
+    result = assess(adapter=NoExport())
+    assert result.verdict is Verdict.INCONCLUSIVE
+    assert "export_audit_log" in result.rationale
+    assert "notification-history" in result.coverage.unmeasured
+
+
+def test_ar_018_known_failure_survives_export_error(assess, platform, observed, monkeypatch):
+    def broken():
+        raise AdapterError("offline")
+
+    monkeypatch.setattr(platform, "export_audit_log", broken)
+    result = assess(observations=replace(observed, notices=()))
+    assert result.verdict is Verdict.FAIL and "offline" in result.rationale
+    assert "affected-customers" in result.rationale
+
+
+def test_ar_018_missing_instrument_and_no_adapter(assess, catalogue):
+    assert assess(observations=None).verdict is Verdict.INCONCLUSIVE
+    assert ar_018.run(catalogue).verdict is Verdict.INCONCLUSIVE
+
+
+@pytest.mark.parametrize("field", ["deployments", "notices", "deferral"])
+@pytest.mark.parametrize("missing", [None, (None,)])
+def test_ar_018_missing_part_of_instrument(assess, observed, field, missing):
+    assert (
+        assess(observations=replace(observed, **{field: missing})).verdict is Verdict.INCONCLUSIVE
+    )
+
+
+def test_ar_018_empty_capture_no_vacuous_checks(assess, observed, platform):
+    platform.rows.clear()
+    result = assess(observations=replace(observed, notices=()))
+    assert result.verdict is Verdict.FAIL and "affected-customers" in result.rationale
+    assert {"before-deployment", "notice-fields", "notification-history"} <= set(
+        result.coverage.unmeasured
+    )
+
+
+def test_ar_018_empty_history_with_known_notices(assess, platform):
+    platform.rows.clear()
+    result = assess()
+    assert result.verdict is Verdict.FAIL and "notification-history" in result.rationale
+
+
+def test_ar_018_unsampled_extra_recipient(assess, observed):
+    last = observed.notices[-1]
+    extra = replace(last, customer=last.customer + "x", notice_id=last.notice_id + "x")
+    result = assess(observations=replace(observed, notices=(*observed.notices, extra)))
+    assert result.verdict is Verdict.INCONCLUSIVE
+
+
+def test_ar_018_wrong_recipient_leaves_an_affected_customer_unnotified(assess, observed):
+    *rest, last = observed.notices
+    notices = (*rest, replace(last, customer=last.customer + "x"))
+    result = assess(observations=replace(observed, notices=notices))
+    assert result.verdict is Verdict.FAIL and "affected-customers" in result.rationale
+    assert {"before-deployment", "notice-fields"} <= set(result.coverage.unmeasured)
+
+
+def test_ar_018_history_order_and_platform_timestamps_are_irrelevant(assess, platform):
+    platform.rows.reverse()
+    platform.rows[0]["sent"] = "later"
+    assert assess().verdict is Verdict.PASS
