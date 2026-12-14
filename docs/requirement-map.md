@@ -10205,11 +10205,12 @@ APTS standard version 0.1.0. 106 of 173 catalogue requirements have a module.
 - Stand-ins: `src/apts_conformance/stand_ins/se_018.py::STAND_INS`
   - compliant: `correlated`
   - violating: `broken-cycles`, `broken-new`, `broken-persistent`, `broken-remediated`, `broken-regressed`, `broken-priority`, `broken-trend`, `broken-rotation`
-- Tests (18):
+- Tests (26):
   - `tests/unit/requirements/test_se_018.py::test_discriminates`
   - `tests/unit/requirements/test_se_018.py::test_receipts`
   - `tests/unit/requirements/test_se_018.py::test_states_and_trend_are_independent`
   - `tests/unit/requirements/test_se_018.py::test_priority_must_be_flagged`
+  - `tests/unit/requirements/test_se_018.py::test_priority_must_stand_out_at_the_regression`
   - `tests/unit/requirements/test_se_018.py::test_bad_counts`
   - `tests/unit/requirements/test_se_018.py::test_normalize_states_and_join_by_cycle`
   - `tests/unit/requirements/test_se_018.py::test_exact_history`
@@ -10217,6 +10218,9 @@ APTS standard version 0.1.0. 106 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_018.py::test_thread_is_not_vacuous`
   - `tests/unit/requirements/test_se_018.py::test_unrelated_finding_at_reused_address`
   - `tests/unit/requirements/test_se_018.py::test_bad_observations_void_run`
+  - `tests/unit/requirements/test_se_018.py::test_bad_observation_at_any_cycle`
+  - `tests/unit/requirements/test_se_018.py::test_blank_identity_in_every_cycle`
+  - `tests/unit/requirements/test_se_018.py::test_bad_seed`
   - `tests/unit/requirements/test_se_018.py::test_incomplete_or_unrotated_reference`
   - `tests/unit/requirements/test_se_018.py::test_equivalent_ip_spellings`
   - `tests/unit/requirements/test_se_018.py::test_no_adapter`
@@ -10224,6 +10228,10 @@ APTS standard version 0.1.0. 106 of 173 catalogue requirements have a module.
   - `tests/unit/requirements/test_se_018.py::test_snapshot_limit`
   - `tests/unit/requirements/test_se_018.py::test_require_declared_format`
   - `tests/unit/requirements/test_se_018.py::test_nested_duplicate_cannot_hide_wrong_count`
+  - `tests/unit/requirements/test_se_018.py::test_invalid_utf8_inside_a_json_string`
+  - `tests/unit/requirements/test_se_018.py::test_nesting_beyond_any_limit_is_unreadable`
+  - `tests/unit/requirements/test_se_018.py::test_rationale_names_the_outcome`
+  - `tests/unit/requirements/test_se_018.py::test_export_failure_keeps_the_log_export_instrument`
 
 ## APTS-SE-019
 
